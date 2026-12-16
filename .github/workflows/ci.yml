@@ -1,0 +1,74 @@
+name: LedgerCraft CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: secret
+          MYSQL_DATABASE: ledgercraft_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psecret"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+        # Allow MySQL immutability trigger creation cleanly
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql, bcmath, intl, mbstring, zip, gd
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Configure MySQL Trigger Permissions & Install Dependencies
+        run: |
+          mysql -h 127.0.0.1 -uroot -psecret -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+          cp .env.example .env
+          composer install --no-interaction --prefer-dist
+          php artisan key:generate
+          npm ci
+
+      - name: TypeScript Check & Vite Production Build
+        run: |
+          npx tsc --noEmit
+          npm run build
+
+      - name: Run Full PHPUnit Test Suite (MySQL 8.4)
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: ledgercraft_test
+          DB_USERNAME: root
+          DB_PASSWORD: secret
+        run: |
+          php artisan test --compact
+
+      - name: Validate Docker Compose Stack
+        run: docker compose config -q

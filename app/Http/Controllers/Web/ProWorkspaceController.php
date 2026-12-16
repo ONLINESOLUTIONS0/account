@@ -1,0 +1,322 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Web;
+
+use App\Domains\Accounting\Models\Account;
+use App\Domains\Accounting\Models\AccountGroup;
+use App\Domains\Accounting\Models\RevenueSchedule;
+use App\Domains\Accounting\Services\FinancialReportService;
+use App\Domains\Assets\Services\DepreciationService;
+use App\Domains\Banking\Models\BankStatementLine;
+use App\Domains\Banking\Models\BankStatementMapper;
+use App\Domains\Banking\Models\ChequeBook;
+use App\Domains\Banking\Models\ChequeInstrument;
+use App\Domains\Banking\Models\UpiPaymentRequest;
+use App\Domains\Banking\Services\BankAccountAndStatementService;
+use App\Domains\Banking\Services\BankReconciliationService;
+use App\Domains\Banking\Services\MultiCurrencyService;
+use App\Domains\Consolidation\Models\CompanyGroup;
+use App\Domains\Consolidation\Services\ConsolidationService;
+use App\Domains\Governance\Models\ApprovalRequest;
+use App\Domains\Governance\Models\AuditLog;
+use App\Domains\Governance\Models\BackupDestination;
+use App\Domains\Governance\Models\CustomFieldDefinition;
+use App\Domains\Governance\Models\DatabaseBackup;
+use App\Domains\Governance\Models\DpdpErasureRequest;
+use App\Domains\Governance\Models\PrintTemplate;
+use App\Domains\Governance\Models\RbacRole;
+use App\Domains\Governance\Models\RbacUserRole;
+use App\Domains\Governance\Models\WebhookEndpoint;
+use App\Domains\Governance\Services\AuditLogService;
+use App\Domains\Governance\Services\IntegrationBackupMigrationService;
+use App\Domains\Governance\Services\RbacAndApprovalService;
+use App\Domains\Integrations\Models\AaConsent;
+use App\Domains\Integrations\Models\ImsInvoiceAction;
+use App\Domains\Integrations\Models\OutboundMessage;
+use App\Domains\Intelligence\Models\AiAnomalyAlert;
+use App\Domains\Intelligence\Models\AiOcrDocument;
+use App\Domains\Intelligence\Services\FinanceIntelligenceService;
+use App\Domains\Inventory\Models\Godown;
+use App\Domains\Inventory\Models\Item;
+use App\Domains\Inventory\Models\LandedCostVoucher;
+use App\Domains\Inventory\Models\MrpRun;
+use App\Domains\Inventory\Models\PosInvoice;
+use App\Domains\Inventory\Models\PosSession;
+use App\Domains\Inventory\Models\SalesRoute;
+use App\Domains\Inventory\Models\TradeScheme;
+use App\Domains\Inventory\Models\Unit;
+use App\Domains\Inventory\Models\WarehouseBin;
+use App\Domains\Inventory\Services\InventoryService;
+use App\Domains\Parties\Models\CommercialDocument;
+use App\Domains\Parties\Models\Party;
+use App\Domains\Parties\Services\BillSettlementService;
+use App\Domains\Payroll\Services\PayrollRunService;
+use App\Domains\Taxation\Models\EinvoiceRecord;
+use App\Domains\Taxation\Models\Gstr2bEntry;
+use App\Domains\Taxation\Services\GstReturnService;
+use App\Domains\Taxation\Services\TdsTcsService;
+use App\Http\Controllers\Controller;
+use App\Support\TenantContext;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Modular Pro ERP Workspace Controller: loads only the requested section's slice
+ * (eliminating the 3.5s eager monolith load) plus the dedicated Offline-First POS PWA counter.
+ */
+final class ProWorkspaceController extends Controller
+{
+    public const VALID_SECTIONS = [
+        'overview', 'parties', 'documents', 'aging', 'inventory',
+        'distribution', 'intelligence', 'consolidation',
+        'tax', 'banking', 'assets', 'payroll', 'enterprise',
+        'voucher', 'daybook', 'trial', 'pnl', 'bs', 'coa', 'audit',
+    ];
+
+    public function show(
+        Request $request,
+        TenantContext $ctx,
+        FinancialReportService $reports,
+        AuditLogService $audit,
+        BillSettlementService $settlements,
+        InventoryService $inventory,
+        GstReturnService $gst,
+        TdsTcsService $tds,
+        BankAccountAndStatementService $banking,
+        BankReconciliationService $brs,
+        MultiCurrencyService $fx,
+        DepreciationService $depreciation,
+        PayrollRunService $payroll,
+        RbacAndApprovalService $rbac,
+        IntegrationBackupMigrationService $integrations,
+        FinanceIntelligenceService $intelligence,
+        ConsolidationService $consolidation,
+        string $section = 'overview',
+    ): Response {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        $branch = $resolved['branch'];
+        $fy = $resolved['fy'];
+        abort_unless($company && $branch && $fy, 403);
+
+        $activeSection = in_array($section, self::VALID_SECTIONS, true) ? $section : 'overview';
+
+        $props = [
+            'activeSection' => $activeSection,
+            'company' => $company,
+            'activeBranch' => $branch,
+            'activeFy' => $fy,
+        ];
+
+        // Core lightweight lookups needed across keyboard palette / forms
+        if (in_array($activeSection, ['overview', 'voucher', 'coa', 'documents', 'parties', 'banking', 'assets', 'payroll', 'consolidation'], true)) {
+            $props['accounts'] = Account::query()->where('company_id', $company->id)->with('group')->orderBy('code')->get();
+            $props['groups'] = AccountGroup::query()->where('company_id', $company->id)->orderBy('display_order')->get();
+        }
+
+        if (in_array($activeSection, ['overview', 'parties', 'documents', 'aging', 'banking'], true)) {
+            $props['parties'] = Party::query()->where('company_id', $company->id)->with('account')->orderBy('code')->get();
+        }
+
+        if (in_array($activeSection, ['overview', 'documents', 'tax'], true)) {
+            $props['documents'] = CommercialDocument::query()
+                ->where('company_id', $company->id)
+                ->with(['party', 'lines'])
+                ->orderByDesc('doc_date')
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get();
+        }
+
+        $closingStockMinor = null;
+        if (in_array($activeSection, ['overview', 'inventory', 'pnl', 'bs', 'enterprise'], true)) {
+            $stockSummary = $inventory->getStockSummary($company->id);
+            $closingStockMinor = $stockSummary['total_valuation_minor'];
+            if (in_array($activeSection, ['overview', 'inventory', 'distribution', 'consolidation'], true)) {
+                $props['units'] = Unit::query()->where('company_id', $company->id)->orderBy('code')->get();
+                $props['godowns'] = Godown::query()->where('company_id', $company->id)->orderBy('code')->get();
+                $props['items'] = Item::query()->where('company_id', $company->id)->with('baseUnit')->orderBy('sku')->get();
+                $props['stockSummary'] = $stockSummary;
+                $props['stockAgeing'] = $inventory->getStockAgeing($company->id);
+                $props['reorderAlerts'] = $inventory->getReorderAlerts($company->id);
+                $props['expiryAlerts'] = $inventory->getBatchExpiryAlerts($company->id);
+            }
+        } elseif (in_array($activeSection, ['distribution', 'consolidation'], true)) {
+            $props['godowns'] = Godown::query()->where('company_id', $company->id)->orderBy('code')->get();
+            $props['items'] = Item::query()->where('company_id', $company->id)->with('baseUnit')->orderBy('sku')->get();
+        }
+
+        if (in_array($activeSection, ['overview', 'trial', 'pnl', 'bs', 'voucher'], true)) {
+            $props['trialBalance'] = $reports->getTrialBalance($company->id, $fy->id);
+        }
+
+        if (in_array($activeSection, ['overview', 'pnl', 'bs'], true)) {
+            $stockVal = $closingStockMinor ?? 0;
+            $props['profitAndLoss'] = $reports->getProfitAndLoss($company->id, $fy->id, closingStockMinor: $stockVal);
+            $props['balanceSheet'] = $reports->getBalanceSheet($company->id, $fy->id, closingStockMinor: $stockVal);
+            $props['cashFlow'] = $reports->getCashFlowIndirect($company->id, $fy->id, closingStockMinor: $stockVal);
+            $props['ratios'] = $reports->getRatioAnalysis($company->id, $fy->id, closingStockMinor: $stockVal);
+        }
+
+        if ($activeSection === 'daybook' || $activeSection === 'voucher') {
+            $props['dayBook'] = $reports->getDayBook($company->id, $fy->id);
+        }
+
+        if ($activeSection === 'aging') {
+            $props['arAging'] = $settlements->getAgingReport($company->id, 'CUSTOMER');
+            $props['apAging'] = $settlements->getAgingReport($company->id, 'VENDOR');
+            $props['msmeCompliance'] = $settlements->getMsmePayablesCompliance($company->id);
+        }
+
+        if ($activeSection === 'tax') {
+            $fyStart = $fy->start_date->format('Y-m-d');
+            $fyEnd = $fy->end_date->format('Y-m-d');
+            $props['gstr1'] = $gst->generateGstr1($company->id, $branch->id, $fyStart, $fyEnd, '042026');
+            $props['gstr3b'] = $gst->generateGstr3b($company->id, $branch->id, $fyStart, $fyEnd, '042026');
+            $props['gstr2bEntries'] = Gstr2bEntry::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+            $props['einvoices'] = EinvoiceRecord::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+            $props['form26q'] = $tds->generateForm26qSummary($company->id, $fy->id, 'Q1');
+            $props['clause44'] = $tds->getTaxAuditClause44Report($company->id, $fy->id);
+            $props['imsActions'] = ImsInvoiceAction::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
+            $props['outboundMessages'] = OutboundMessage::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
+        }
+
+        if ($activeSection === 'banking') {
+            $bankAccounts = $banking->listBankAccounts($company->id);
+            $primaryBankId = $bankAccounts[0]['id'] ?? null;
+            $props['bankAccounts'] = $bankAccounts;
+            $props['brsReport'] = $primaryBankId ? $brs->getBrsReport($company->id, (int) $primaryBankId) : null;
+            $props['bankStatementLines'] = $primaryBankId
+                ? BankStatementLine::query()->where('bank_account_id', $primaryBankId)->orderByDesc('txn_date')->orderByDesc('id')->limit(30)->get()
+                : [];
+            $props['bankMappers'] = BankStatementMapper::query()->where('company_id', $company->id)->orderBy('id')->get();
+            $props['chequeBooks'] = ChequeBook::query()->where('company_id', $company->id)->orderBy('id')->get();
+            $props['cheques'] = ChequeInstrument::query()->where('company_id', $company->id)->with(['bankAccount', 'party'])->orderByDesc('cheque_date')->limit(25)->get();
+            $props['upiRequests'] = UpiPaymentRequest::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
+            $props['fxSummary'] = $fx->getFxSummaryReport($company->id);
+            $props['aaConsents'] = AaConsent::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
+        }
+
+        if ($activeSection === 'distribution') {
+            $props['warehouseBins'] = WarehouseBin::query()->where('company_id', $company->id)->orderBy('rack_code')->get();
+            $props['tradeSchemes'] = TradeScheme::query()->where('company_id', $company->id)->orderByDesc('id')->get();
+            $props['salesRoutes'] = SalesRoute::query()->where('company_id', $company->id)->orderBy('route_code')->get();
+        }
+
+        if ($activeSection === 'intelligence') {
+            $props['aiOcrDocuments'] = AiOcrDocument::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
+            $props['aiAnomalyAlerts'] = AiAnomalyAlert::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+            $props['cashForecast'] = $intelligence->forecastCashFlow13Weeks($company->id);
+            $props['imsActions'] = ImsInvoiceAction::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
+            $props['aaConsents'] = AaConsent::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
+            $props['outboundMessages'] = OutboundMessage::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
+        }
+
+        if ($activeSection === 'consolidation') {
+            $groupsList = CompanyGroup::query()
+                ->whereHas('members', fn ($q) => $q->where('company_id', $company->id))
+                ->with('members.company')
+                ->orderBy('id')
+                ->get();
+            $props['companyGroups'] = $groupsList;
+            $props['consolidatedReport'] = $groupsList->isNotEmpty()
+                ? $consolidation->getConsolidatedStatements((int) $groupsList->first()->id, $fy->code)
+                : null;
+            $props['revenueSchedules'] = RevenueSchedule::query()->where('company_id', $company->id)->with('lines')->orderByDesc('id')->limit(15)->get();
+            $props['landedCostVouchers'] = LandedCostVoucher::query()->where('company_id', $company->id)->with('items')->orderByDesc('id')->limit(15)->get();
+            $props['mrpRuns'] = MrpRun::query()->where('company_id', $company->id)->orderByDesc('id')->limit(10)->get();
+        }
+
+        if ($activeSection === 'assets') {
+            $props['assetRegister'] = $depreciation->getAssetRegisterReport($company->id, $fy->id);
+            $props['itDepSchedule'] = $depreciation->runIncomeTaxDepreciationSchedule($company->id, $fy->id, 'web_preview');
+        }
+
+        if ($activeSection === 'payroll') {
+            $props['payrollSummary'] = $payroll->getPayrollSummaryReport($company->id);
+        }
+
+        if (in_array($activeSection, ['overview', 'audit', 'enterprise'], true)) {
+            $props['auditVerification'] = $audit->verifyChain($company->id);
+        }
+
+        if ($activeSection === 'audit' || $activeSection === 'enterprise') {
+            $props['auditLogs'] = AuditLog::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+            $props['auditDiffs'] = $rbac->getAuditLogDiffs($company->id, 25);
+        }
+
+        if ($activeSection === 'enterprise') {
+            $stockVal = $closingStockMinor ?? 0;
+            $props['enterpriseSummary'] = [
+                'roles' => RbacRole::query()->where('company_id', $company->id)->orderBy('id')->get(),
+                'user_roles' => RbacUserRole::query()->where('company_id', $company->id)->with('role')->get(),
+                'approval_requests' => ApprovalRequest::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get(),
+                'udfs' => CustomFieldDefinition::query()->where('company_id', $company->id)->orderBy('display_order')->get(),
+                'print_templates' => PrintTemplate::query()->where('company_id', $company->id)->orderBy('id')->get(),
+                'webhooks' => WebhookEndpoint::query()->where('company_id', $company->id)->orderBy('id')->get(),
+                'backup_providers' => $integrations->getSupportedBackupProviders(),
+                'backup_destinations' => BackupDestination::query()->where('company_id', $company->id)->orderBy('id')->get(),
+                'backups' => DatabaseBackup::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get(),
+                'dpdp_requests' => DpdpErasureRequest::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get(),
+                'cash_flow_direct' => $reports->getCashFlowDirect($company->id, $fy->id),
+                'funds_flow' => $reports->getFundsFlowStatement($company->id, $fy->id, closingStockMinor: $stockVal),
+            ];
+        }
+
+        return Inertia::render('Pro/Workspace', $props);
+    }
+
+    public function pos(Request $request, TenantContext $ctx, InventoryService $inventory): Response
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        $branch = $resolved['branch'];
+        $fy = $resolved['fy'];
+        abort_unless($company && $branch && $fy, 403);
+
+        $posSession = PosSession::query()
+            ->where('company_id', $company->id)
+            ->where('status', 'OPEN')
+            ->latest('id')
+            ->first();
+
+        $stockMap = collect($inventory->getStockSummary($company->id)['items'] ?? [])
+            ->keyBy('item_id');
+
+        $catalog = Item::query()
+            ->where('company_id', $company->id)
+            ->with('baseUnit')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($item) use ($stockMap) {
+                $summary = $stockMap->get($item->id);
+
+                return [
+                    'id' => $item->id,
+                    'sku' => $item->sku,
+                    'barcode' => $item->barcode,
+                    'name' => $item->name,
+                    'unit' => $item->baseUnit?->code ?? 'PCS',
+                    'gst_rate_bps' => $item->gst_rate_bps,
+                    'selling_price_minor' => $item->selling_price_minor,
+                    'stock_qty' => $summary['qty_on_hand'] ?? '0',
+                ];
+            })
+            ->values();
+
+        return Inertia::render('Pos/OfflinePos', [
+            'company' => $company,
+            'activeBranch' => $branch,
+            'activeFy' => $fy,
+            'posSession' => $posSession,
+            'posInvoices' => PosInvoice::query()->where('company_id', $company->id)->latest('id')->limit(20)->get(),
+            'godowns' => Godown::query()->where('company_id', $company->id)->orderByDesc('is_default')->get(['id', 'code', 'name']),
+            'catalog' => $catalog,
+            'parties' => Party::query()->where('company_id', $company->id)->whereIn('party_type', ['CUSTOMER', 'BOTH'])->orderBy('name')->get(['id', 'name', 'phone']),
+            'defaultDate' => date('Y-m-d'),
+        ]);
+    }
+}

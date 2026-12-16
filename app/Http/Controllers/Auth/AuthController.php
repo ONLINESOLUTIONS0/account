@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Auth;
+
+use App\Domains\Organization\Models\Company;
+use App\Domains\Organization\Models\CompanyUser;
+use App\Domains\Organization\Services\OrganizationService;
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Database\Seeders\DemoCompanySeeder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+final class AuthController extends Controller
+{
+    public function showLogin(): Response|RedirectResponse
+    {
+        if (Auth::check()) {
+            return redirect()->route('dashboard');
+        }
+
+        return Inertia::render('Auth/Login', [
+            'canDemoLogin' => app()->environment(['local', 'testing']),
+        ]);
+    }
+
+    public function login(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+            throw ValidationException::withMessages([
+                'email' => 'Invalid email or password.',
+            ]);
+        }
+
+        $request->session()->regenerate();
+
+        return redirect()->intended(route('dashboard'));
+    }
+
+    public function register(Request $request, OrganizationService $org): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:180', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'business_name' => ['required', 'string', 'max:180'],
+            'state_code' => ['nullable', 'string', 'max:10'],
+            'ui_mode' => ['nullable', 'in:SIMPLE,PRO'],
+            'locale' => ['nullable', 'in:en,hi,hinglish'],
+        ]);
+
+        $user = User::query()->create([
+            'name' => trim($data['name']),
+            'email' => strtolower(trim($data['email'])),
+            'password' => $data['password'],
+            'ui_mode' => $data['ui_mode'] ?? 'SIMPLE',
+            'locale' => $data['locale'] ?? 'en',
+        ]);
+
+        $codePrefix = strtoupper(preg_replace('/[^A-Z0-9]/i', '', $data['business_name']) ?: 'BIZ');
+        $companyCode = substr($codePrefix, 0, 12).'_'.substr((string) $user->id, -4);
+        $boot = $org->createCompany(
+            code: $companyCode,
+            name: trim($data['business_name']),
+            stateCode: $data['state_code'] ?? '27',
+            actor: $user->email,
+        );
+
+        $org->attachUserToCompany(
+            companyId: $boot['company']->id,
+            userId: $user->id,
+            userEmail: $user->email,
+            roleCode: 'ADMIN',
+            defaultBranchId: $boot['branch']->id,
+            actor: $user->email,
+        );
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $request->session()->put('active_company_id', $boot['company']->id);
+
+        return redirect()->route('dashboard')->with('flash', 'Welcome to LedgerCraft! Your business workspace is ready.');
+    }
+
+    public function demoLogin(Request $request, OrganizationService $org): RedirectResponse
+    {
+        abort_unless(app()->environment(['local', 'testing']), 403, 'Demo login is disabled outside local/testing.');
+
+        if (! Company::query()->exists()) {
+            app(DemoCompanySeeder::class)->run();
+        }
+
+        $company = Company::query()->with('branches')->orderBy('id')->firstOrFail();
+        $user = User::query()->firstOrCreate(
+            ['email' => 'founder@ledgercraft.local'],
+            [
+                'name' => 'Apex Founder',
+                'password' => Hash::make('password'),
+                'ui_mode' => 'SIMPLE',
+                'locale' => 'hinglish',
+            ]
+        );
+
+        $org->attachUserToCompany(
+            companyId: $company->id,
+            userId: $user->id,
+            userEmail: $user->email,
+            roleCode: 'ADMIN',
+            defaultBranchId: $company->branches->first()?->id,
+            actor: 'demo_seed',
+        );
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $request->session()->put('active_company_id', $company->id);
+
+        return redirect()->route('dashboard');
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+
+    public function updatePreferences(Request $request): RedirectResponse|JsonResponse
+    {
+        $data = $request->validate([
+            'ui_mode' => ['nullable', 'in:SIMPLE,PRO'],
+            'locale' => ['nullable', 'in:en,hi,hinglish'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $updates = [];
+        if (isset($data['ui_mode'])) {
+            $updates['ui_mode'] = $data['ui_mode'];
+        }
+        if (isset($data['locale'])) {
+            $updates['locale'] = $data['locale'];
+        }
+
+        if ($updates !== []) {
+            $user->update($updates);
+        }
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json(['data' => ['ui_mode' => $user->ui_mode, 'locale' => $user->locale]]);
+        }
+
+        $flash = match ($user->locale) {
+            'hi' => 'पसंद सेव हो गई।',
+            'hinglish' => 'Preferences save ho gayi.',
+            default => 'Preferences updated.',
+        };
+
+        return back()->with('flash', $flash);
+    }
+
+    public function switchCompany(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'company_id' => ['required', 'integer'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $companyId = (int) $data['company_id'];
+
+        $allowed = $user->is_super_admin || CompanyUser::query()
+            ->where('company_id', $companyId)
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->exists();
+
+        abort_unless($allowed, 403, 'You do not have access to this company.');
+
+        $request->session()->put('active_company_id', $companyId);
+
+        return redirect()->route('dashboard');
+    }
+
+    public function apiLogin(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+            'device_name' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $user = User::query()->where('email', strtolower(trim($data['email'])))->first();
+        if (! $user || ! Hash::check($data['password'], $user->password)) {
+            return response()->json(['error' => 'Invalid credentials.'], 401);
+        }
+
+        $token = $user->createToken($data['device_name'] ?? 'api-client')->plainTextToken;
+
+        return response()->json([
+            'token' => $token,
+            'token_type' => 'Bearer',
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'ui_mode' => $user->ui_mode,
+                'locale' => $user->locale,
+            ],
+        ]);
+    }
+
+    public function apiMe(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return response()->json([
+            'data' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'ui_mode' => $user->ui_mode,
+                'locale' => $user->locale,
+                'companies' => CompanyUser::query()
+                    ->where('user_id', $user->id)
+                    ->where('is_active', true)
+                    ->with('company')
+                    ->get(),
+            ],
+        ]);
+    }
+}

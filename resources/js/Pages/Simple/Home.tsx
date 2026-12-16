@@ -1,0 +1,344 @@
+import React, { useState } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import {
+    ArrowDownLeft,
+    ArrowUpRight,
+    Bot,
+    Boxes,
+    FilePlus2,
+    MessageCircle,
+    RotateCcw,
+    ScanText,
+    ShoppingCart,
+} from 'lucide-react';
+import AppShell, { type SharedProps } from '../../Components/AppShell';
+import { getLabels } from '../../i18n/labels';
+import { buildWhatsAppShareUrl, fmtINR } from '../../lib/format';
+
+interface SimpleHomeProps {
+    summary: {
+        to_receive_minor: number;
+        to_pay_minor: number;
+        cash_and_bank_minor: number;
+        month_sales_minor: number;
+        stock_value_minor: number;
+        low_stock_count: number;
+    };
+    recentBills: Array<{
+        id: number;
+        doc_no: string;
+        doc_type: string;
+        doc_date: string;
+        grand_total_minor: number;
+        settled_minor: number;
+        status: string;
+        party?: { name: string; phone?: string | null };
+    }>;
+    recentVouchers: Array<{
+        id: number;
+        voucher_no: string;
+        voucher_type: string;
+        voucher_date: string;
+        narration: string;
+        status: string;
+    }>;
+}
+
+function readXsrfToken(): string {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+}
+
+export default function SimpleHome({ summary, recentBills, recentVouchers }: SimpleHomeProps) {
+    const { auth, tenant } = usePage().props as unknown as SharedProps;
+    const t = getLabels(auth?.user?.locale);
+    const companyId = tenant?.company?.id ?? 0;
+
+    const [question, setQuestion] = useState('');
+    const [copilotReply, setCopilotReply] = useState<string | null>(null);
+    const [copilotLoading, setCopilotLoading] = useState(false);
+    const [ocrText, setOcrText] = useState('');
+
+    const askCopilot = async (q: string) => {
+        const trimmed = q.trim();
+        if (!trimmed) return;
+        setQuestion(trimmed);
+        setCopilotLoading(true);
+        try {
+            const res = await fetch('/simple/copilot', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify({ question: trimmed }),
+            });
+            const json = await res.json();
+            setCopilotReply(json?.data?.answer ?? 'Check KPIs above for live figures.');
+        } catch {
+            setCopilotReply('Unable to fetch assistant answer right now.');
+        } finally {
+            setCopilotLoading(false);
+        }
+    };
+
+    return (
+        <AppShell>
+            <div className="space-y-6">
+                {/* Friendly Plain-Language Hero */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                            <h1 className="text-2xl font-extrabold text-slate-900">{t.greeting}</h1>
+                            <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
+                        </div>
+                        <Link
+                            href="/pos"
+                            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+                        >
+                            <ShoppingCart className="h-4 w-4 text-emerald-400" />
+                            <span>{t.posCounter}</span>
+                        </Link>
+                    </div>
+                    <p className="mt-3 rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-800">
+                        {t.noJargonTip}
+                    </p>
+                </div>
+
+                {/* 4 Big Everyday Action Buttons */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Link
+                        href="/simple/bill"
+                        className="group rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 p-5 transition hover:border-emerald-500 hover:bg-emerald-50"
+                    >
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                            <FilePlus2 className="h-6 w-6" />
+                        </div>
+                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.createBill}</h2>
+                        <p className="mt-1 text-xs text-slate-600">{t.createBillDesc}</p>
+                    </Link>
+
+                    <Link
+                        href="/simple/money-in"
+                        className="group rounded-2xl border-2 border-sky-200 bg-sky-50/70 p-5 transition hover:border-sky-500 hover:bg-sky-50"
+                    >
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-600 text-white">
+                            <ArrowDownLeft className="h-6 w-6" />
+                        </div>
+                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.moneyIn}</h2>
+                        <p className="mt-1 text-xs text-slate-600">{t.moneyInDesc}</p>
+                    </Link>
+
+                    <Link
+                        href="/simple/money-out"
+                        className="group rounded-2xl border-2 border-amber-200 bg-amber-50/70 p-5 transition hover:border-amber-500 hover:bg-amber-50"
+                    >
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-600 text-white">
+                            <ArrowUpRight className="h-6 w-6" />
+                        </div>
+                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.moneyOut}</h2>
+                        <p className="mt-1 text-xs text-slate-600">{t.moneyOutDesc}</p>
+                    </Link>
+
+                    <Link
+                        href="/simple/stock"
+                        className="group rounded-2xl border-2 border-violet-200 bg-violet-50/70 p-5 transition hover:border-violet-500 hover:bg-violet-50"
+                    >
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-600 text-white">
+                            <Boxes className="h-6 w-6" />
+                        </div>
+                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.stockCheck}</h2>
+                        <p className="mt-1 text-xs text-slate-600">{t.stockCheckDesc}</p>
+                    </Link>
+                </div>
+
+                {/* 4 Plain-Language KPI Summary Cards */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <div className="text-xs font-semibold text-slate-500">{t.toReceive}</div>
+                        <div className="mt-1 text-2xl font-extrabold text-emerald-700">
+                            {fmtINR(summary.to_receive_minor)}
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <div className="text-xs font-semibold text-slate-500">{t.toPay}</div>
+                        <div className="mt-1 text-2xl font-extrabold text-rose-700">
+                            {fmtINR(summary.to_pay_minor)}
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <div className="text-xs font-semibold text-slate-500">{t.cashAndBank}</div>
+                        <div className="mt-1 text-2xl font-extrabold text-slate-900">
+                            {fmtINR(summary.cash_and_bank_minor)}
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <div className="text-xs font-semibold text-slate-500">{t.monthSales}</div>
+                        <div className="mt-1 text-2xl font-extrabold text-indigo-700">
+                            {fmtINR(summary.month_sales_minor)}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Multilingual AI Copilot & Smart Bill OCR */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                    <div className="rounded-2xl border border-indigo-200 bg-white p-5">
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                            <Bot className="h-4 w-4 text-indigo-600" />
+                            <span>{t.copilotTitle}</span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                            {t.copilotPresets.map((preset) => (
+                                <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => askCopilot(preset)}
+                                    className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                                >
+                                    {preset}
+                                </button>
+                            ))}
+                        </div>
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                void askCopilot(question);
+                            }}
+                            className="mt-3 flex gap-2"
+                        >
+                            <input
+                                value={question}
+                                onChange={(e) => setQuestion(e.target.value)}
+                                placeholder={t.copilotPlaceholder}
+                                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <button
+                                type="submit"
+                                disabled={copilotLoading}
+                                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                            >
+                                {copilotLoading ? '...' : t.copilotAsk}
+                            </button>
+                        </form>
+                        {copilotReply && (
+                            <div className="mt-3 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-medium text-emerald-300">
+                                {copilotReply}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                            <ScanText className="h-4 w-4 text-emerald-600" />
+                            <span>{t.scanBillTitle}</span>
+                        </div>
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                if (!ocrText.trim()) return;
+                                router.post(
+                                    '/simple/ocr-bill',
+                                    { raw_bill_text: ocrText, create_draft_bill: true },
+                                    { onSuccess: () => setOcrText('') }
+                                );
+                            }}
+                            className="mt-3 space-y-2"
+                        >
+                            <textarea
+                                rows={2}
+                                value={ocrText}
+                                onChange={(e) => setOcrText(e.target.value)}
+                                placeholder="Vendor: Apex Packaging&#10;GSTIN: 27ABCDE1234F1Z5&#10;Invoice No: APX-901 Grand Total: Rs. 5900 GST 18%"
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <button
+                                type="submit"
+                                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                            >
+                                {t.scanBillBtn}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                {/* Recent Bills & Entries */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                        <h3 className="mb-3 text-base font-bold text-slate-900">{t.recentActivity}</h3>
+                        <div className="divide-y divide-slate-100">
+                            {recentBills.length === 0 && (
+                                <p className="py-6 text-center text-sm text-slate-500">No bills yet — click Create Bill above.</p>
+                            )}
+                            {recentBills.map((b) => {
+                                const msg = `Hello ${b.party?.name ?? ''}, Bill ${b.doc_no} (${b.doc_date}) Total: ${fmtINR(b.grand_total_minor)} from ${tenant?.company?.name ?? 'LedgerCraft'}.`;
+                                return (
+                                    <div key={b.id} className="flex items-center justify-between gap-2 py-3 text-sm">
+                                        <div>
+                                            <div className="font-semibold text-slate-900">
+                                                {b.party?.name ?? 'Customer'} · <span className="font-mono text-xs text-slate-500">{b.doc_no}</span>
+                                            </div>
+                                            <div className="text-xs text-slate-500">
+                                                {b.doc_date} · {b.status}
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-bold text-slate-900">{fmtINR(b.grand_total_minor)}</span>
+                                            <a
+                                                href={buildWhatsAppShareUrl(b.party?.phone, msg)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-200"
+                                            >
+                                                <MessageCircle className="h-3.5 w-3.5" />
+                                                <span>{t.shareWhatsApp}</span>
+                                            </a>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                        <h3 className="mb-3 text-base font-bold text-slate-900">{t.recentEntriesTitle}</h3>
+                        <div className="divide-y divide-slate-100">
+                            {recentVouchers.map((v) => (
+                                <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-sm">
+                                    <div>
+                                        <div className="font-semibold text-slate-900">
+                                            {v.voucher_no} <span className="text-xs font-normal text-slate-500">({v.voucher_type})</span>
+                                        </div>
+                                        <div className="text-xs text-slate-500">
+                                            {v.voucher_date} · {v.narration || v.status}
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                                            {v.status}
+                                        </span>
+                                        {v.status === 'POSTED' && companyId > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    router.post(`/vouchers/${v.id}/reverse`, {
+                                                        company_id: companyId,
+                                                        reason: 'Reversed from Simple Mode',
+                                                    })
+                                                }
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                                            >
+                                                <RotateCcw className="h-3 w-3" />
+                                                <span>{t.reverseBill}</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </AppShell>
+    );
+}
