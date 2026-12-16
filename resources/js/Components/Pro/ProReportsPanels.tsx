@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
-import { btnDarkCls, btnEmeraldCls, btnIndigoCls, cardCls, inputCls, selectCls } from './proUi';
+import { ErpBadge, ErpCollapsibleForm, ErpEmptyRow, ErpField, ErpSectionToolbar } from './ErpUi';
+import { btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, cardCls, inputCls, selectCls } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 export function PnlPanel({
@@ -197,6 +198,7 @@ export function CoaPanel({
     groups: any[];
 }) {
     const [tab, setTab] = useState<'ledgers' | 'groups'>('ledgers');
+    const [coaSearch, setCoaSearch] = useState('');
     const [form, setForm] = useState({
         group_id: String(groups[0]?.id ?? ''),
         code: '',
@@ -237,6 +239,12 @@ export function CoaPanel({
         }
     };
 
+    const filteredAccounts = useMemo(() => {
+        const q = coaSearch.trim().toLowerCase();
+        if (!q) return accounts;
+        return accounts.filter((a) => `${a.code} ${a.name} ${a.group?.name ?? ''}`.toLowerCase().includes(q));
+    }, [accounts, coaSearch]);
+
     return (
         <div className="space-y-4">
             <ProSubTabs
@@ -251,94 +259,117 @@ export function CoaPanel({
             {tab === 'ledgers' && (
                 <div className="space-y-4">
                     {companyId > 0 && (
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                router.post(
-                                    '/accounts',
-                                    { company_id: companyId, group_id: Number(form.group_id || groups[0]?.id), code: form.code, name: form.name },
-                                    { preserveScroll: true, onSuccess: () => setForm((p) => ({ ...p, code: '', name: '' })) }
-                                );
-                            }}
-                            className={`${cardCls} grid gap-2 sm:grid-cols-4`}
+                        <ErpCollapsibleForm
+                            title="Create New General Ledger Account"
+                            subtitle="Assign under Tally root group with custom code"
+                            buttonLabel="Add Ledger"
                         >
-                            <select
-                                value={form.group_id || String(groups[0]?.id ?? '')}
-                                onChange={(e) => setForm((p) => ({ ...p, group_id: e.target.value }))}
-                                className={selectCls}
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post(
+                                        '/accounts',
+                                        { company_id: companyId, group_id: Number(form.group_id || groups[0]?.id), code: form.code, name: form.name },
+                                        { preserveScroll: true, onSuccess: () => setForm((p) => ({ ...p, code: '', name: '' })) }
+                                    );
+                                }}
+                                className="grid gap-3 sm:grid-cols-4 items-end"
                             >
-                                {groups.map((g) => (
-                                    <option key={g.id} value={g.id}>
-                                        {g.name} ({g.root_type})
-                                    </option>
-                                ))}
-                            </select>
-                            <input
-                                required
-                                placeholder="Ledger Code (e.g. EXP-901)"
-                                value={form.code}
-                                onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <input
-                                required
-                                placeholder="Ledger Name"
-                                value={form.name}
-                                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <button type="submit" className={btnEmeraldCls}>
-                                + Create Ledger
-                            </button>
-                        </form>
+                                <ErpField label="Account Group" required>
+                                    <select
+                                        value={form.group_id || String(groups[0]?.id ?? '')}
+                                        onChange={(e) => setForm((p) => ({ ...p, group_id: e.target.value }))}
+                                        className={selectCls}
+                                    >
+                                        {groups.map((g) => (
+                                            <option key={g.id} value={g.id}>
+                                                {g.name} ({g.root_type})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Ledger Code" required>
+                                    <input
+                                        required
+                                        placeholder="e.g. EXP-901"
+                                        value={form.code}
+                                        onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
+                                        className={inputCls}
+                                    />
+                                </ErpField>
+                                <ErpField label="Ledger Name" required>
+                                    <input
+                                        required
+                                        placeholder="e.g. Advertising & Print"
+                                        value={form.name}
+                                        onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                                        className={inputCls}
+                                    />
+                                </ErpField>
+                                <button type="submit" className={btnEmeraldCls}>
+                                    + Create Ledger
+                                </button>
+                            </form>
+                        </ErpCollapsibleForm>
                     )}
 
-                    <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                        <h2 className="mb-3 text-base font-bold text-slate-900">
-                            Chart of Accounts ({accounts.length} Ledgers)
-                        </h2>
-                        <table className="w-full text-left text-xs">
-                            <thead className="border-b text-slate-500">
-                                <tr>
-                                    <th className="py-2">Code</th>
-                                    <th>Ledger Name</th>
-                                    <th>Group</th>
-                                    <th>Normal</th>
-                                    <th className="text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {accounts.map((a) => (
-                                    <tr key={a.id}>
-                                        <td className="py-1.5 font-mono font-semibold">{a.code}</td>
-                                        <td>{a.name}</td>
-                                        <td className="text-slate-500">{a.group?.name ?? '—'}</td>
-                                        <td>{a.normal_balance}</td>
-                                        <td className="text-right">
-                                            <div className="inline-flex gap-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setOpeningModal(a);
-                                                        setOpeningForm({ amount: '0', balance_type: a.normal_balance || 'DR' });
-                                                    }}
-                                                    className="rounded bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
-                                                >
-                                                    Opening Bal
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openStatement(a)}
-                                                    className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
-                                                >
-                                                    {loadingId === a.id ? 'Loading...' : 'Statement'}
-                                                </button>
-                                            </div>
-                                        </td>
+                    <ErpSectionToolbar
+                        title="Chart of Accounts"
+                        subtitle="All active ledger heads mapped to Schedule III groups"
+                        count={filteredAccounts.length}
+                        search={coaSearch}
+                        onSearchChange={setCoaSearch}
+                        searchPlaceholder="Search ledger code, name, group..."
+                    />
+
+                    <div className={cardCls}>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <th className="py-2 pr-3">Code</th>
+                                        <th className="py-2 pr-3">Ledger Name</th>
+                                        <th className="py-2 pr-3">Group</th>
+                                        <th className="py-2 pr-3">Normal</th>
+                                        <th className="py-2 text-right">Actions</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredAccounts.map((a) => (
+                                        <tr key={a.id} className="hover:bg-slate-50/70">
+                                            <td className="py-2 pr-3 font-mono font-semibold text-slate-700">{a.code}</td>
+                                            <td className="py-2 pr-3 font-medium text-slate-900">{a.name}</td>
+                                            <td className="py-2 pr-3 text-slate-500">{a.group?.name ?? '—'}</td>
+                                            <td className="py-2 pr-3"><ErpBadge tone={a.normal_balance === 'DR' ? 'indigo' : 'amber'}>{a.normal_balance}</ErpBadge></td>
+                                            <td className="py-2 text-right">
+                                                <div className="inline-flex gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setOpeningModal(a);
+                                                            setOpeningForm({ amount: '0', balance_type: a.normal_balance || 'DR' });
+                                                        }}
+                                                        className="rounded-md bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                                                    >
+                                                        Opening Bal
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openStatement(a)}
+                                                        className="rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                                                    >
+                                                        {loadingId === a.id ? 'Loading...' : 'Statement'}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                    {filteredAccounts.length === 0 && (
+                                        <ErpEmptyRow colSpan={5} message="No ledgers match your search." />
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             )}
@@ -346,28 +377,40 @@ export function CoaPanel({
             {tab === 'groups' && (
                 <div className="space-y-4">
                     {companyId > 0 && (
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                router.post('/accounts/groups', {
-                                    company_id: companyId,
-                                    ...grpForm,
-                                    parent_group_id: Number(grpForm.parent_group_id || groups[0]?.id),
-                                }, { preserveScroll: true, onSuccess: () => setGrpForm((p) => ({ ...p, code: '', name: '' })) });
-                            }}
-                            className={`${cardCls} grid gap-2 sm:grid-cols-5 items-center`}
+                        <ErpCollapsibleForm
+                            title="Create Sub-Group under Tally Group"
+                            subtitle="Extend chart hierarchy for departmental or tax reporting"
+                            buttonLabel="Add Group"
                         >
-                            <select value={grpForm.parent_group_id || String(groups[0]?.id ?? '')} onChange={(e) => setGrpForm((p) => ({ ...p, parent_group_id: e.target.value }))} className={selectCls}>
-                                {groups.map((g) => <option key={g.id} value={g.id}>Parent: {g.name}</option>)}
-                            </select>
-                            <input required placeholder="Group Code" value={grpForm.code} onChange={(e) => setGrpForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input required placeholder="Group Name" value={grpForm.name} onChange={(e) => setGrpForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                            <label className="flex items-center gap-1.5 text-xs">
-                                <input type="checkbox" checked={grpForm.affects_gross_profit} onChange={(e) => setGrpForm((p) => ({ ...p, affects_gross_profit: e.target.checked }))} />
-                                <span>Affects Gross Profit</span>
-                            </label>
-                            <button type="submit" className={btnIndigoCls}>+ Create Group</button>
-                        </form>
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post('/accounts/groups', {
+                                        company_id: companyId,
+                                        ...grpForm,
+                                        parent_group_id: Number(grpForm.parent_group_id || groups[0]?.id),
+                                    }, { preserveScroll: true, onSuccess: () => setGrpForm((p) => ({ ...p, code: '', name: '' })) });
+                                }}
+                                className="grid gap-3 sm:grid-cols-5 items-end"
+                            >
+                                <ErpField label="Parent Group" required>
+                                    <select value={grpForm.parent_group_id || String(groups[0]?.id ?? '')} onChange={(e) => setGrpForm((p) => ({ ...p, parent_group_id: e.target.value }))} className={selectCls}>
+                                        {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Group Code" required>
+                                    <input required placeholder="SUB-EXP" value={grpForm.code} onChange={(e) => setGrpForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Group Name" required>
+                                    <input required placeholder="Sub-Group Name" value={grpForm.name} onChange={(e) => setGrpForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700">
+                                    <input type="checkbox" checked={grpForm.affects_gross_profit} onChange={(e) => setGrpForm((p) => ({ ...p, affects_gross_profit: e.target.checked }))} />
+                                    <span>Affects Gross Profit</span>
+                                </label>
+                                <button type="submit" className={btnIndigoCls}>+ Create Group</button>
+                            </form>
+                        </ErpCollapsibleForm>
                     )}
 
                     <div className={cardCls}>
@@ -377,9 +420,9 @@ export function CoaPanel({
                                 <div key={g.id} className="flex items-center justify-between py-2">
                                     <div>
                                         <span className="font-mono font-bold">{g.code}</span> · {g.name}{' '}
-                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{g.root_type}</span>
+                                        <ErpBadge>{g.root_type}</ErpBadge>
                                     </div>
-                                    <button type="button" onClick={() => openGroupDrill(g)} className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 cursor-pointer">
+                                    <button type="button" onClick={() => openGroupDrill(g)} className={btnOutlineCls}>
                                         Group Drill-Down
                                     </button>
                                 </div>
@@ -399,18 +442,22 @@ export function CoaPanel({
                                 onSuccess: () => setOpeningModal(null),
                             });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">Set Opening Balance: {openingModal.code} · {openingModal.name}</h3>
-                        <div className="grid grid-cols-2 gap-2">
-                            <input required placeholder="Amount ₹" value={openingForm.amount} onChange={(e) => setOpeningForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
-                            <select value={openingForm.balance_type} onChange={(e) => setOpeningForm((p) => ({ ...p, balance_type: e.target.value }))} className={selectCls}>
-                                <option value="DR">DR (Debit)</option>
-                                <option value="CR">CR (Credit)</option>
-                            </select>
+                        <h3 className="text-sm font-bold text-slate-900">Set Opening Balance · {openingModal.code} · {openingModal.name}</h3>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Amount (₹)" required>
+                                <input type="number" step="0.01" required value={openingForm.amount} onChange={(e) => setOpeningForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Balance Type">
+                                <select value={openingForm.balance_type} onChange={(e) => setOpeningForm((p) => ({ ...p, balance_type: e.target.value }))} className={selectCls}>
+                                    <option value="DR">DR (Debit)</option>
+                                    <option value="CR">CR (Credit)</option>
+                                </select>
+                            </ErpField>
                         </div>
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setOpeningModal(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setOpeningModal(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" className={btnDarkCls}>Save Opening</button>
                         </div>
                     </form>
@@ -518,18 +565,24 @@ export function BudgetsPanel({
                             onSuccess: () => setCcForm({ code: '', name: '', category: 'DEPARTMENT' }),
                         });
                     }}
-                    className={`${cardCls} space-y-2.5`}
+                    className={`${cardCls} space-y-3`}
                 >
-                    <h2 className="text-sm font-bold text-slate-900">Cost Centres & Departments ({costCentres.length})</h2>
-                    <div className="grid grid-cols-3 gap-2">
-                        <input required placeholder="Code (CC-MKT)" value={ccForm.code} onChange={(e) => setCcForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
-                        <input required placeholder="Name (Marketing)" value={ccForm.name} onChange={(e) => setCcForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                        <input placeholder="Category" value={ccForm.category} onChange={(e) => setCcForm((p) => ({ ...p, category: e.target.value }))} className={inputCls} />
+                    <h2 className="text-sm font-bold text-slate-900">Cost Centres &amp; Departments ({costCentres.length})</h2>
+                    <div className="grid grid-cols-3 gap-2.5">
+                        <ErpField label="Code" required>
+                            <input required placeholder="CC-MKT" value={ccForm.code} onChange={(e) => setCcForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Name" required>
+                            <input required placeholder="Marketing" value={ccForm.name} onChange={(e) => setCcForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Category">
+                            <input placeholder="DEPARTMENT" value={ccForm.category} onChange={(e) => setCcForm((p) => ({ ...p, category: e.target.value }))} className={inputCls} />
+                        </ErpField>
                     </div>
                     <button type="submit" className={btnDarkCls}>+ Add Cost Centre</button>
                     <div className="divide-y divide-slate-100 text-xs">
                         {costCentres.map((cc) => (
-                            <div key={cc.id} className="flex justify-between py-1">
+                            <div key={cc.id} className="flex justify-between py-1.5">
                                 <span className="font-mono font-bold">{cc.code} · {cc.name}</span>
                                 <span className="text-slate-500">{cc.category}</span>
                             </div>
@@ -547,25 +600,37 @@ export function BudgetsPanel({
                             cost_centre_id: budgetForm.cost_centre_id ? Number(budgetForm.cost_centre_id) : null,
                         }, { preserveScroll: true, onSuccess: () => setBudgetForm((p) => ({ ...p, code: '', name: '' })) });
                     }}
-                    className={`${cardCls} space-y-2.5`}
+                    className={`${cardCls} space-y-3`}
                 >
                     <h2 className="text-sm font-bold text-slate-900">Create Ledger / Cost-Centre Budget ({budgets.length})</h2>
-                    <div className="grid grid-cols-2 gap-2">
-                        <input required placeholder="Code (BUD-26)" value={budgetForm.code} onChange={(e) => setBudgetForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
-                        <input required placeholder="Budget Name" value={budgetForm.name} onChange={(e) => setBudgetForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                        <select value={budgetForm.period_type} onChange={(e) => setBudgetForm((p) => ({ ...p, period_type: e.target.value }))} className={selectCls}>
-                            <option value="ANNUAL">ANNUAL</option>
-                            <option value="QUARTERLY">QUARTERLY</option>
-                            <option value="MONTHLY">MONTHLY</option>
-                        </select>
-                        <select value={budgetForm.account_id} onChange={(e) => setBudgetForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
-                            {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
-                        </select>
-                        <select value={budgetForm.cost_centre_id} onChange={(e) => setBudgetForm((p) => ({ ...p, cost_centre_id: e.target.value }))} className={selectCls}>
-                            <option value="">All Cost Centres</option>
-                            {costCentres.map((cc) => <option key={cc.id} value={cc.id}>{cc.code} · {cc.name}</option>)}
-                        </select>
-                        <input required placeholder="Budget Limit ₹" value={budgetForm.amount} onChange={(e) => setBudgetForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <ErpField label="Budget Code" required>
+                            <input required placeholder="BUD-26" value={budgetForm.code} onChange={(e) => setBudgetForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Budget Name" required>
+                            <input required placeholder="FY26 Travel Cap" value={budgetForm.name} onChange={(e) => setBudgetForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Period">
+                            <select value={budgetForm.period_type} onChange={(e) => setBudgetForm((p) => ({ ...p, period_type: e.target.value }))} className={selectCls}>
+                                <option value="ANNUAL">ANNUAL</option>
+                                <option value="QUARTERLY">QUARTERLY</option>
+                                <option value="MONTHLY">MONTHLY</option>
+                            </select>
+                        </ErpField>
+                        <ErpField label="Target Ledger" required>
+                            <select value={budgetForm.account_id} onChange={(e) => setBudgetForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
+                                {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="Cost Centre">
+                            <select value={budgetForm.cost_centre_id} onChange={(e) => setBudgetForm((p) => ({ ...p, cost_centre_id: e.target.value }))} className={selectCls}>
+                                <option value="">All Cost Centres</option>
+                                {costCentres.map((cc) => <option key={cc.id} value={cc.id}>{cc.code} · {cc.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="Budget Limit (₹)" required>
+                            <input type="number" step="0.01" required value={budgetForm.amount} onChange={(e) => setBudgetForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                        </ErpField>
                     </div>
                     <button type="submit" disabled={accounts.length === 0} className={btnEmeraldCls}>+ Create Budget</button>
                 </form>

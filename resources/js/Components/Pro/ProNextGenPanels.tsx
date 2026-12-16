@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
-import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { ErpBadge, ErpField } from './ErpUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 export function RecurringPanel({
@@ -462,9 +463,51 @@ export function IntelligencePanel({
         date_from: todayOrFyStart(),
         date_to: todayOrFyStart(),
     });
+    const [aaTxnRow, setAaTxnRow] = useState({
+        txn_date: todayOrFyStart(),
+        amount: '500',
+        type: 'CREDIT',
+        narration: 'NEFT CUSTOMER',
+        reference: 'UTR991',
+    });
+    const [showAaJson, setShowAaJson] = useState(false);
     const [aaFetchTxns, setAaFetchTxns] = useState('[{"txn_date":"2026-04-12","amount_minor":50000,"type":"CREDIT","narration":"NEFT CUSTOMER","reference":"UTR991"}]');
+    const [imsRow, setImsRow] = useState({
+        supplier_gstin: '27AAACS1111A1Z1',
+        invoice_no: 'IMS-101',
+        invoice_date: todayOrFyStart(),
+        taxable_amount: '1000',
+        tax_amount: '180',
+    });
+    const [showImsJson, setShowImsJson] = useState(false);
     const [imsSyncJson, setImsSyncJson] = useState('[{"supplier_gstin":"27AAACS1111A1Z1","invoice_no":"IMS-101","invoice_date":"2026-04-12","taxable_minor":100000,"tax_minor":18000}]');
     const [msgForm, setMsgForm] = useState({ channel: 'WHATSAPP', recipient: '', template_code: 'INVOICE_REMINDER', message_text: '' });
+
+    const buildAaPayloadJson = () =>
+        showAaJson
+            ? aaFetchTxns
+            : JSON.stringify([
+                  {
+                      txn_date: aaTxnRow.txn_date,
+                      amount_minor: Math.round((Number(aaTxnRow.amount) || 0) * 100),
+                      type: aaTxnRow.type,
+                      narration: aaTxnRow.narration,
+                      reference: aaTxnRow.reference,
+                  },
+              ]);
+
+    const buildImsPayloadJson = () =>
+        showImsJson
+            ? imsSyncJson
+            : JSON.stringify([
+                  {
+                      supplier_gstin: imsRow.supplier_gstin.trim().toUpperCase(),
+                      invoice_no: imsRow.invoice_no.trim(),
+                      invoice_date: imsRow.invoice_date,
+                      taxable_minor: Math.round((Number(imsRow.taxable_amount) || 0) * 100),
+                      tax_minor: Math.round((Number(imsRow.tax_amount) || 0) * 100),
+                  },
+              ]);
 
     const askCopilot = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -592,28 +635,63 @@ export function IntelligencePanel({
 
             {tab === 'aa_ims' && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`${cardCls} space-y-2.5`}>
-                        <h3 className="text-sm font-bold text-slate-900">RBI Account Aggregator Consents & Fetch ({aaConsents.length})</h3>
+                    <div className={`${cardCls} space-y-3`}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-bold text-slate-900">RBI Account Aggregator Consents &amp; Fetch ({aaConsents.length})</h3>
+                            <button type="button" onClick={() => setShowAaJson((v) => !v)} className={btnOutlineCls}>
+                                {showAaJson ? 'Structured Entry' : 'Bulk JSON'}
+                            </button>
+                        </div>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/pro/intelligence/aa-consent', { ...aaForm, bank_account_id: Number(aaForm.bank_account_id || bankAccounts[0]?.id) }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-2 gap-1.5"
+                            className="grid grid-cols-2 gap-2.5"
                         >
-                            <select value={aaForm.bank_account_id || String(bankAccounts[0]?.id ?? '')} onChange={(e) => setAaForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
-                                {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
-                            </select>
-                            <input required placeholder="FIP ID" value={aaForm.fip_id} onChange={(e) => setAaForm((p) => ({ ...p, fip_id: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={aaForm.date_from} onChange={(e) => setAaForm((p) => ({ ...p, date_from: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={aaForm.date_to} onChange={(e) => setAaForm((p) => ({ ...p, date_to: e.target.value }))} className={inputCls} />
-                            <button type="submit" disabled={bankAccounts.length === 0} className={`${btnDarkCls} col-span-2 disabled:opacity-40`}>Create AA Consent</button>
+                            <ErpField label="Bank Account" required>
+                                <select value={aaForm.bank_account_id || String(bankAccounts[0]?.id ?? '')} onChange={(e) => setAaForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
+                                    {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="FIP ID" required>
+                                <input required placeholder="HDFC-FIP" value={aaForm.fip_id} onChange={(e) => setAaForm((p) => ({ ...p, fip_id: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="From Date" required>
+                                <input type="date" required value={aaForm.date_from} onChange={(e) => setAaForm((p) => ({ ...p, date_from: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="To Date" required>
+                                <input type="date" required value={aaForm.date_to} onChange={(e) => setAaForm((p) => ({ ...p, date_to: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <button type="submit" disabled={bankAccounts.length === 0} className={`${btnDarkCls} col-span-2`}>Create AA Consent</button>
                         </form>
-                        <textarea rows={2} value={aaFetchTxns} onChange={(e) => setAaFetchTxns(e.target.value)} className={`${inputCls} font-mono`} />
+                        {showAaJson ? (
+                            <ErpField label="AA Transactions JSON Payload">
+                                <textarea rows={2} value={aaFetchTxns} onChange={(e) => setAaFetchTxns(e.target.value)} className={`${inputCls} font-mono`} />
+                            </ErpField>
+                        ) : (
+                            <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                                <ErpField label="Sample Feed Txn Date">
+                                    <input type="date" value={aaTxnRow.txn_date} onChange={(e) => setAaTxnRow((p) => ({ ...p, txn_date: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Amount (₹)">
+                                    <input type="number" step="0.01" value={aaTxnRow.amount} onChange={(e) => setAaTxnRow((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Type">
+                                    <select value={aaTxnRow.type} onChange={(e) => setAaTxnRow((p) => ({ ...p, type: e.target.value }))} className={selectCls}>
+                                        <option value="CREDIT">CREDIT</option>
+                                        <option value="DEBIT">DEBIT</option>
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Reference / Narration">
+                                    <input value={aaTxnRow.narration} onChange={(e) => setAaTxnRow((p) => ({ ...p, narration: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                            </div>
+                        )}
                         <div className="max-h-36 overflow-auto divide-y divide-slate-100 text-xs">
                             {aaConsents.map((c) => (
                                 <div key={c.id} className="flex items-center justify-between py-1.5">
-                                    <span>{c.fip_id} · {c.status}</span>
+                                    <span><strong>{c.fip_id}</strong> · <ErpBadge tone={c.status === 'ACTIVE' ? 'emerald' : 'amber'}>{c.status}</ErpBadge></span>
                                     <div className="flex gap-1">
                                         {c.status === 'PENDING' && (
                                             <button type="button" onClick={() => router.post(`/pro/intelligence/aa-consent/${c.id}/activate`, {}, { preserveScroll: true })} className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 cursor-pointer">
@@ -621,8 +699,8 @@ export function IntelligencePanel({
                                             </button>
                                         )}
                                         {c.status === 'ACTIVE' && (
-                                            <button type="button" onClick={() => router.post(`/pro/intelligence/aa-consent/${c.id}/fetch`, { transactions_json: aaFetchTxns }, { preserveScroll: true })} className="rounded bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-800 cursor-pointer">
-                                                Fetch Feed & BRS
+                                            <button type="button" onClick={() => router.post(`/pro/intelligence/aa-consent/${c.id}/fetch`, { transactions_json: buildAaPayloadJson() }, { preserveScroll: true })} className="rounded bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-800 cursor-pointer">
+                                                Fetch Feed &amp; BRS
                                             </button>
                                         )}
                                     </div>
@@ -631,36 +709,69 @@ export function IntelligencePanel({
                         </div>
                     </div>
 
-                    <div className={`${cardCls} space-y-2.5`}>
-                        <h3 className="text-sm font-bold text-slate-900">
-                            IMS Cutoff Shield ({imsRiskAlerts.length} Risk · {dpiSyncLogs.length} DPI) & Messaging
-                        </h3>
-                        <div className="flex gap-1.5">
-                            <input value={imsSyncJson} onChange={(e) => setImsSyncJson(e.target.value)} className={`${inputCls} font-mono`} />
-                            <button type="button" onClick={() => router.post('/pro/ims/sync', { supplies_json: imsSyncJson }, { preserveScroll: true })} className={`${btnIndigoCls} whitespace-nowrap`}>
-                                Sync IMS
+                    <div className={`${cardCls} space-y-3`}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-bold text-slate-900">
+                                IMS Cutoff Shield ({imsRiskAlerts.length} Risk · {dpiSyncLogs.length} DPI) &amp; Messaging
+                            </h3>
+                            <button type="button" onClick={() => setShowImsJson((v) => !v)} className={btnOutlineCls}>
+                                {showImsJson ? 'Structured Entry' : 'Bulk JSON'}
                             </button>
                         </div>
+                        {showImsJson ? (
+                            <div className="flex gap-1.5 items-end">
+                                <ErpField label="IMS Supplies JSON" className="flex-1">
+                                    <input value={imsSyncJson} onChange={(e) => setImsSyncJson(e.target.value)} className={`${inputCls} font-mono`} />
+                                </ErpField>
+                                <button type="button" onClick={() => router.post('/pro/ims/sync', { supplies_json: buildImsPayloadJson() }, { preserveScroll: true })} className={`${btnIndigoCls} whitespace-nowrap`}>
+                                    Sync IMS
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-2 gap-2 items-end">
+                                <ErpField label="Supplier GSTIN">
+                                    <input value={imsRow.supplier_gstin} onChange={(e) => setImsRow((p) => ({ ...p, supplier_gstin: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Invoice No">
+                                    <input value={imsRow.invoice_no} onChange={(e) => setImsRow((p) => ({ ...p, invoice_no: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Taxable / Tax (₹)">
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <input type="number" step="0.01" value={imsRow.taxable_amount} onChange={(e) => setImsRow((p) => ({ ...p, taxable_amount: e.target.value }))} className={inputCls} />
+                                        <input type="number" step="0.01" value={imsRow.tax_amount} onChange={(e) => setImsRow((p) => ({ ...p, tax_amount: e.target.value }))} className={inputCls} />
+                                    </div>
+                                </ErpField>
+                                <button type="button" onClick={() => router.post('/pro/ims/sync', { supplies_json: buildImsPayloadJson() }, { preserveScroll: true })} className={btnIndigoCls}>
+                                    Sync IMS
+                                </button>
+                            </div>
+                        )}
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/pro/intelligence/send-message', msgForm, { preserveScroll: true, onSuccess: () => setMsgForm((p) => ({ ...p, recipient: '', message_text: '' })) });
                             }}
-                            className="grid grid-cols-3 gap-1.5 border-t border-slate-200 pt-2"
+                            className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 items-end"
                         >
-                            <select value={msgForm.channel} onChange={(e) => setMsgForm((p) => ({ ...p, channel: e.target.value }))} className={selectCls}>
-                                <option value="WHATSAPP">WhatsApp</option>
-                                <option value="EMAIL">Email</option>
-                                <option value="SMS">SMS</option>
-                            </select>
-                            <input required placeholder="Phone / Email" value={msgForm.recipient} onChange={(e) => setMsgForm((p) => ({ ...p, recipient: e.target.value }))} className={`${inputCls} col-span-2`} />
-                            <input required placeholder="Message text" value={msgForm.message_text} onChange={(e) => setMsgForm((p) => ({ ...p, message_text: e.target.value }))} className={`${inputCls} col-span-2`} />
+                            <ErpField label="Channel">
+                                <select value={msgForm.channel} onChange={(e) => setMsgForm((p) => ({ ...p, channel: e.target.value }))} className={selectCls}>
+                                    <option value="WHATSAPP">WhatsApp</option>
+                                    <option value="EMAIL">Email</option>
+                                    <option value="SMS">SMS</option>
+                                </select>
+                            </ErpField>
+                            <ErpField label="Phone / Email" required className="col-span-2">
+                                <input required placeholder="+91... or mail@..." value={msgForm.recipient} onChange={(e) => setMsgForm((p) => ({ ...p, recipient: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Message Text" required className="col-span-2">
+                                <input required placeholder="Reminder / dispatch note..." value={msgForm.message_text} onChange={(e) => setMsgForm((p) => ({ ...p, message_text: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnEmeraldCls}>Send</button>
                         </form>
                         <div className="max-h-28 overflow-auto divide-y divide-slate-100 text-xs">
                             {outboundMessages.map((m) => (
                                 <div key={m.id} className="flex justify-between py-1">
-                                    <span>{m.channel} → {m.recipient}</span>
+                                    <span>{m.channel} &rarr; {m.recipient}</span>
                                     <span className="font-mono text-slate-500">{m.status}</span>
                                 </div>
                             ))}

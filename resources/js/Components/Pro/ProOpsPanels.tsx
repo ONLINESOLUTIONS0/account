@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
+import { Plus } from 'lucide-react';
 import { fmtINR } from '../../lib/format';
-import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { ErpBadge, ErpCollapsibleForm, ErpEmptyRow, ErpField, ErpSectionToolbar } from './ErpUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 const CONVERSION_TARGETS: Record<string, string[]> = {
@@ -29,6 +31,7 @@ export function PartiesPanel({
     const portalMatch = String(page.flash?.success ?? '').match(/Portal token issued:\s*(\S+)/i);
     const portalToken = portalMatch ? portalMatch[1] : null;
 
+    const [partySearch, setPartySearch] = useState('');
     const [form, setForm] = useState({
         party_type: 'CUSTOMER',
         code: '',
@@ -44,10 +47,16 @@ export function PartiesPanel({
     const [interestModal, setInterestModal] = useState<any | null>(null);
     const [interestForm, setInterestForm] = useState({ as_of_date: defaultDate, post_to_ledger: true });
 
+    const filteredParties = useMemo(() => {
+        const q = partySearch.trim().toLowerCase();
+        if (!q) return parties;
+        return parties.filter((p) => `${p.code} ${p.name} ${p.gstin ?? ''} ${p.party_type}`.toLowerCase().includes(q));
+    }, [parties, partySearch]);
+
     return (
         <div className="space-y-4">
             {portalToken && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900">
                     <div>
                         <span className="font-bold">Self-Service Portal Link Ready:</span>{' '}
                         <span className="font-mono">/portal/{portalToken}</span>
@@ -64,93 +73,130 @@ export function PartiesPanel({
             )}
 
             {companyId > 0 && (
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        router.post('/parties', { company_id: companyId, ...form }, {
-                            preserveScroll: true,
-                            onSuccess: () => setForm((p) => ({ ...p, code: '', name: '', gstin: '', udyam_number: '' })),
-                        });
-                    }}
-                    className={`${cardCls} space-y-2.5`}
+                <ErpCollapsibleForm
+                    title="Create Customer / Vendor & Sub-Ledger"
+                    subtitle="Auto-provisions subsidiary ledger, GSTIN profile, credit limit & MSME 43B(h) classification"
+                    buttonLabel="Add Party"
                 >
-                    <h2 className="text-sm font-bold text-slate-900">Create Customer / Vendor & Auto-Create Sub-Ledger</h2>
-                    <div className="grid gap-2 sm:grid-cols-6">
-                        <select value={form.party_type} onChange={(e) => setForm((p) => ({ ...p, party_type: e.target.value }))} className={selectCls}>
-                            <option value="CUSTOMER">Customer</option>
-                            <option value="VENDOR">Vendor</option>
-                            <option value="BOTH">Both</option>
-                        </select>
-                        <input required placeholder="Code (CUST-02)" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} className={inputCls} />
-                        <input required placeholder="Legal / Trade Name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} className={`${inputCls} sm:col-span-2`} />
-                        <input placeholder="GSTIN (Optional)" value={form.gstin} onChange={(e) => setForm((p) => ({ ...p, gstin: e.target.value }))} className={inputCls} />
-                        <input placeholder="Credit Limit ₹" value={form.credit_limit} onChange={(e) => setForm((p) => ({ ...p, credit_limit: e.target.value }))} className={inputCls} />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs">
-                        <input placeholder="Credit Days" value={form.credit_days} onChange={(e) => setForm((p) => ({ ...p, credit_days: e.target.value }))} className={`${inputCls} !w-24`} />
-                        <select value={form.credit_control_mode} onChange={(e) => setForm((p) => ({ ...p, credit_control_mode: e.target.value }))} className={`${selectCls} !w-36`}>
-                            <option value="WARN">Warn Over-Limit</option>
-                            <option value="BLOCK">Block Over-Limit</option>
-                            <option value="REQUIRE_APPROVAL">Require Approval</option>
-                            <option value="NONE">None</option>
-                        </select>
-                        <label className="flex items-center gap-1.5">
-                            <input type="checkbox" checked={form.is_msme} onChange={(e) => setForm((p) => ({ ...p, is_msme: e.target.checked }))} />
-                            <span>MSME 43B(h)</span>
-                        </label>
-                        {form.is_msme && (
-                            <>
-                                <select value={form.msme_type} onChange={(e) => setForm((p) => ({ ...p, msme_type: e.target.value }))} className={`${selectCls} !w-28`}>
-                                    <option value="MICRO">Micro</option>
-                                    <option value="SMALL">Small</option>
-                                    <option value="MEDIUM">Medium</option>
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post('/parties', { company_id: companyId, ...form }, {
+                                preserveScroll: true,
+                                onSuccess: () => setForm((p) => ({ ...p, code: '', name: '', gstin: '', udyam_number: '' })),
+                            });
+                        }}
+                        className="space-y-3"
+                    >
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                            <ErpField label="Party Type" required>
+                                <select value={form.party_type} onChange={(e) => setForm((p) => ({ ...p, party_type: e.target.value }))} className={selectCls}>
+                                    <option value="CUSTOMER">Customer</option>
+                                    <option value="VENDOR">Vendor</option>
+                                    <option value="BOTH">Both</option>
                                 </select>
-                                <input placeholder="Udyam Number" value={form.udyam_number} onChange={(e) => setForm((p) => ({ ...p, udyam_number: e.target.value }))} className={`${inputCls} !w-40`} />
-                            </>
-                        )}
-                        <button type="submit" className={btnEmeraldCls}>+ Create Party</button>
-                    </div>
-                </form>
+                            </ErpField>
+                            <ErpField label="Party Code" required>
+                                <input required placeholder="CUST-02" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Legal / Trade Name" required className="lg:col-span-2">
+                                <input required placeholder="Acme Enterprises Pvt Ltd" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="GSTIN">
+                                <input placeholder="Optional 15-char GSTIN" value={form.gstin} onChange={(e) => setForm((p) => ({ ...p, gstin: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Credit Limit (₹)">
+                                <input type="number" step="0.01" placeholder="100000" value={form.credit_limit} onChange={(e) => setForm((p) => ({ ...p, credit_limit: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 items-end">
+                            <ErpField label="Credit Days">
+                                <input type="number" value={form.credit_days} onChange={(e) => setForm((p) => ({ ...p, credit_days: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Credit Policy">
+                                <select value={form.credit_control_mode} onChange={(e) => setForm((p) => ({ ...p, credit_control_mode: e.target.value }))} className={selectCls}>
+                                    <option value="WARN">Warn Over-Limit</option>
+                                    <option value="BLOCK">Block Over-Limit</option>
+                                    <option value="REQUIRE_APPROVAL">Require Approval</option>
+                                    <option value="NONE">None</option>
+                                </select>
+                            </ErpField>
+                            <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700 cursor-pointer">
+                                <input type="checkbox" checked={form.is_msme} onChange={(e) => setForm((p) => ({ ...p, is_msme: e.target.checked }))} />
+                                <span>MSME 43B(h)</span>
+                            </label>
+                            {form.is_msme && (
+                                <>
+                                    <ErpField label="MSME Tier">
+                                        <select value={form.msme_type} onChange={(e) => setForm((p) => ({ ...p, msme_type: e.target.value }))} className={selectCls}>
+                                            <option value="MICRO">Micro</option>
+                                            <option value="SMALL">Small</option>
+                                            <option value="MEDIUM">Medium</option>
+                                        </select>
+                                    </ErpField>
+                                    <ErpField label="Udyam Number">
+                                        <input placeholder="UDYAM-MH-01-..." value={form.udyam_number} onChange={(e) => setForm((p) => ({ ...p, udyam_number: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                </>
+                            )}
+                            <div className={form.is_msme ? '' : 'lg:col-span-3 flex justify-end'}>
+                                <button type="submit" className={btnEmeraldCls}>+ Create Party</button>
+                            </div>
+                        </div>
+                    </form>
+                </ErpCollapsibleForm>
             )}
 
+            <ErpSectionToolbar
+                title="Parties, Credit Control & MSME"
+                subtitle="Search customer and vendor ledgers, compute overdue interest, or issue self-service portal links"
+                count={filteredParties.length}
+                search={partySearch}
+                onSearchChange={setPartySearch}
+                searchPlaceholder="Search code, name, GSTIN..."
+            />
+
             <div className={cardCls}>
-                <h2 className="mb-3 text-base font-bold text-slate-900">Parties, Credit Control & MSME ({parties.length})</h2>
                 <div className="overflow-auto">
                     <table className="w-full text-left text-xs">
-                        <thead className="border-b text-slate-500">
+                        <thead className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                             <tr>
-                                <th className="py-2">Code</th>
-                                <th>Name</th>
-                                <th>Type</th>
-                                <th>GSTIN</th>
-                                <th>Credit Limit</th>
-                                <th>MSME</th>
-                                <th className="text-right">Actions</th>
+                                <th className="py-2 pr-3">Code</th>
+                                <th className="py-2 pr-3">Name</th>
+                                <th className="py-2 pr-3">Type</th>
+                                <th className="py-2 pr-3">GSTIN</th>
+                                <th className="py-2 pr-3">Credit Limit</th>
+                                <th className="py-2 pr-3">MSME</th>
+                                <th className="py-2 text-right">Actions</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {parties.map((p) => (
-                                <tr key={p.id}>
-                                    <td className="py-1.5 font-mono">{p.code}</td>
-                                    <td className="font-semibold">{p.name}</td>
-                                    <td>{p.party_type}</td>
-                                    <td className="font-mono">{p.gstin ?? 'URP'}</td>
-                                    <td className="font-mono">{fmtINR(p.credit_limit_minor ?? 0)} ({p.credit_control_mode})</td>
-                                    <td>{p.is_msme ? p.msme_type : '—'}</td>
-                                    <td className="text-right">
+                            {filteredParties.map((p) => (
+                                <tr key={p.id} className="hover:bg-slate-50/70">
+                                    <td className="py-2 pr-3 font-mono font-semibold text-slate-700">{p.code}</td>
+                                    <td className="py-2 pr-3 font-semibold text-slate-900">{p.name}</td>
+                                    <td className="py-2 pr-3">
+                                        <ErpBadge tone={p.party_type === 'CUSTOMER' ? 'indigo' : p.party_type === 'VENDOR' ? 'amber' : 'slate'}>
+                                            {p.party_type}
+                                        </ErpBadge>
+                                    </td>
+                                    <td className="py-2 pr-3 font-mono text-slate-600">{p.gstin ?? 'URP'}</td>
+                                    <td className="py-2 pr-3 font-mono">{fmtINR(p.credit_limit_minor ?? 0)} ({p.credit_control_mode})</td>
+                                    <td className="py-2 pr-3">{p.is_msme ? <ErpBadge tone="emerald">{p.msme_type}</ErpBadge> : '—'}</td>
+                                    <td className="py-2 text-right">
                                         {companyId > 0 && (
-                                            <div className="inline-flex gap-1">
+                                            <div className="inline-flex gap-1.5">
                                                 <button
                                                     type="button"
                                                     onClick={() => setInterestModal(p)}
-                                                    className="rounded bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                                                    className="rounded-md bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
                                                 >
                                                     Interest
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onClick={() => router.post(`/parties/${p.id}/portal-token`, { company_id: companyId }, { preserveScroll: true })}
-                                                    className="rounded bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                                                    className="rounded-md bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
                                                 >
                                                     Portal Link
                                                 </button>
@@ -159,6 +205,9 @@ export function PartiesPanel({
                                     </td>
                                 </tr>
                             ))}
+                            {filteredParties.length === 0 && (
+                                <ErpEmptyRow colSpan={7} message="No parties match your search." />
+                            )}
                         </tbody>
                     </table>
                 </div>
@@ -174,16 +223,18 @@ export function PartiesPanel({
                                 onSuccess: () => setInterestModal(null),
                             });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">Overdue Interest: {interestModal.name}</h3>
-                        <input
-                            type="date"
-                            required
-                            value={interestForm.as_of_date}
-                            onChange={(e) => setInterestForm((p) => ({ ...p, as_of_date: e.target.value }))}
-                            className={inputCls}
-                        />
+                        <h3 className="text-sm font-bold text-slate-900">Overdue Interest · {interestModal.name}</h3>
+                        <ErpField label="Calculate As Of Date" required>
+                            <input
+                                type="date"
+                                required
+                                value={interestForm.as_of_date}
+                                onChange={(e) => setInterestForm((p) => ({ ...p, as_of_date: e.target.value }))}
+                                className={inputCls}
+                            />
+                        </ErpField>
                         <label className="flex items-center gap-2 text-xs text-slate-700">
                             <input
                                 type="checkbox"
@@ -192,8 +243,8 @@ export function PartiesPanel({
                             />
                             <span>Post Interest Journal Voucher automatically</span>
                         </label>
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setInterestModal(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setInterestModal(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" className={btnAmberCls}>Calculate Interest</button>
                         </div>
                     </form>
@@ -229,6 +280,8 @@ export function DocumentsPanel({
     const defaultDate = todayOrFyStart(fyStart);
     const cashBankAccounts = accounts.filter((a) => ['CASH', 'BANK', 'BANK_OD'].includes(a.account_subtype));
     const [tab, setTab] = useState<'list' | 'create'>('list');
+    const [docSearch, setDocSearch] = useState('');
+    const [docTypeFilter, setDocTypeFilter] = useState('ALL');
 
     const [docForm, setDocForm] = useState({
         doc_type: 'TAX_INVOICE',
@@ -291,6 +344,15 @@ export function DocumentsPanel({
         }
     };
 
+    const filteredDocuments = useMemo(() => {
+        const q = docSearch.trim().toLowerCase();
+        return documents.filter((d) => {
+            if (docTypeFilter !== 'ALL' && d.doc_type !== docTypeFilter) return false;
+            if (!q) return true;
+            return `${d.doc_no} ${d.doc_type} ${d.party?.name ?? ''} ${d.status}`.toLowerCase().includes(q);
+        });
+    }, [documents, docSearch, docTypeFilter]);
+
     return (
         <div className="space-y-4">
             <ProSubTabs
@@ -322,56 +384,71 @@ export function DocumentsPanel({
                                 { preserveScroll: true, onSuccess: () => setTab('list') }
                             );
                         }}
-                        className={`${cardCls} space-y-2.5`}
+                        className={`${cardCls} space-y-3`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Create Quote, Order, Invoice, Bill or Note</h2>
-                        <div className="grid grid-cols-3 gap-2">
-                            <select value={docForm.doc_type} onChange={(e) => setDocForm((p) => ({ ...p, doc_type: e.target.value }))} className={selectCls}>
-                                <option value="QUOTE">Quote</option>
-                                <option value="SALES_ORDER">Sales Order</option>
-                                <option value="DELIVERY_CHALLAN">Delivery Challan</option>
-                                <option value="TAX_INVOICE">Tax Invoice</option>
-                                <option value="EXPORT_INVOICE">Export Invoice</option>
-                                <option value="BILL_OF_SUPPLY">Bill of Supply</option>
-                                <option value="CREDIT_NOTE">Credit Note</option>
-                                <option value="PURCHASE_REQ">Purchase Req</option>
-                                <option value="PURCHASE_ORDER">Purchase Order</option>
-                                <option value="GRN">GRN</option>
-                                <option value="PURCHASE_BILL">Purchase Bill</option>
-                                <option value="DEBIT_NOTE">Debit Note</option>
-                            </select>
-                            <select value={docForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setDocForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
-                                {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                            <input type="date" required value={docForm.doc_date} onChange={(e) => setDocForm((p) => ({ ...p, doc_date: e.target.value }))} className={inputCls} />
-                        </div>
-                        {lines.map((l, idx) => (
-                            <div key={idx} className="grid grid-cols-12 gap-1.5">
-                                <select onChange={(e) => applyCatalogItem(idx, e.target.value)} className={`${selectCls} col-span-3`} defaultValue="">
-                                    <option value="">Item...</option>
-                                    {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <ErpField label="Document Type" required>
+                                <select value={docForm.doc_type} onChange={(e) => setDocForm((p) => ({ ...p, doc_type: e.target.value }))} className={selectCls}>
+                                    <option value="QUOTE">Quote</option>
+                                    <option value="SALES_ORDER">Sales Order</option>
+                                    <option value="DELIVERY_CHALLAN">Delivery Challan</option>
+                                    <option value="TAX_INVOICE">Tax Invoice</option>
+                                    <option value="EXPORT_INVOICE">Export Invoice</option>
+                                    <option value="BILL_OF_SUPPLY">Bill of Supply</option>
+                                    <option value="CREDIT_NOTE">Credit Note</option>
+                                    <option value="PURCHASE_REQ">Purchase Req</option>
+                                    <option value="PURCHASE_ORDER">Purchase Order</option>
+                                    <option value="GRN">GRN</option>
+                                    <option value="PURCHASE_BILL">Purchase Bill</option>
+                                    <option value="DEBIT_NOTE">Debit Note</option>
                                 </select>
-                                <input required placeholder="Description" value={l.description} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r)))} className={`${inputCls} col-span-4`} />
-                                <input required placeholder="Qty" value={l.quantity} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)))} className={`${inputCls} col-span-1`} />
-                                <input required placeholder="Rate" value={l.unit_price} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, unit_price: e.target.value } : r)))} className={`${inputCls} col-span-2`} />
-                                <input required placeholder="GST%" value={l.gst_rate_pct} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, gst_rate_pct: e.target.value } : r)))} className={`${inputCls} col-span-2`} />
+                            </ErpField>
+                            <ErpField label="Customer / Vendor" required>
+                                <select value={docForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setDocForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                    {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Document Date" required>
+                                <input type="date" required value={docForm.doc_date} onChange={(e) => setDocForm((p) => ({ ...p, doc_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                        </div>
+                        <div className="space-y-1.5 rounded-lg border border-slate-200 p-2">
+                            <div className="hidden grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:grid">
+                                <div className="col-span-3">Catalog Item</div>
+                                <div className="col-span-4">Description</div>
+                                <div className="col-span-1">Qty</div>
+                                <div className="col-span-2">Rate ₹</div>
+                                <div className="col-span-2">GST %</div>
                             </div>
-                        ))}
+                            {lines.map((l, idx) => (
+                                <div key={idx} className="grid grid-cols-12 gap-1.5">
+                                    <select aria-label="Catalog Item" onChange={(e) => applyCatalogItem(idx, e.target.value)} className={`${selectCls} col-span-3`} defaultValue="">
+                                        <option value="">Item...</option>
+                                        {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+                                    </select>
+                                    <input required aria-label="Description" placeholder="Description" value={l.description} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r)))} className={`${inputCls} col-span-4`} />
+                                    <input required aria-label="Qty" placeholder="Qty" value={l.quantity} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)))} className={`${inputCls} col-span-1`} />
+                                    <input required aria-label="Rate" placeholder="Rate" value={l.unit_price} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, unit_price: e.target.value } : r)))} className={`${inputCls} col-span-2`} />
+                                    <input required aria-label="GST Percent" placeholder="GST%" value={l.gst_rate_pct} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, gst_rate_pct: e.target.value } : r)))} className={`${inputCls} col-span-2`} />
+                                </div>
+                            ))}
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-3">
                                 <button
                                     type="button"
                                     onClick={() => setLines((p) => [...p, { description: '', quantity: '1', unit_price: '0', gst_rate_pct: '18', hsn_sac: '' }])}
-                                    className="rounded bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 cursor-pointer"
+                                    className={btnOutlineCls}
                                 >
-                                    + Add Line
+                                    <Plus className="h-3.5 w-3.5" /> Add Line
                                 </button>
-                                <label className="flex items-center gap-1">
+                                <label className="flex items-center gap-1.5 font-medium text-slate-700">
                                     <input type="checkbox" checked={docForm.post_immediately} onChange={(e) => setDocForm((p) => ({ ...p, post_immediately: e.target.checked }))} />
                                     <span>Post to GL Immediately</span>
                                 </label>
                             </div>
-                            <button type="submit" disabled={parties.length === 0} className={`${btnEmeraldCls} disabled:opacity-40`}>
+                            <button type="submit" disabled={parties.length === 0} className={btnEmeraldCls}>
                                 Save Document
                             </button>
                         </div>
@@ -395,54 +472,87 @@ export function DocumentsPanel({
                                 { preserveScroll: true, onSuccess: () => setSettleForm((p) => ({ ...p, amount: '' })) }
                             );
                         }}
-                        className={`${cardCls} space-y-2.5`}
+                        className={`${cardCls} space-y-3`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Bill-by-Bill FIFO Settlement (Receipt / Payment)</h2>
-                        <div className="grid grid-cols-2 gap-2">
-                            <select value={settleForm.direction} onChange={(e) => setSettleForm((p) => ({ ...p, direction: e.target.value }))} className={selectCls}>
-                                <option value="RECEIPT">Customer Receipt</option>
-                                <option value="PAYMENT">Vendor Payment</option>
-                            </select>
-                            <select value={settleForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setSettleForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
-                                {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                            <select value={settleForm.account_id} onChange={(e) => setSettleForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
-                                {(cashBankAccounts.length ? cashBankAccounts : accounts).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                            </select>
-                            <input required placeholder="Amount ₹" value={settleForm.amount} onChange={(e) => setSettleForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={settleForm.settlement_date} onChange={(e) => setSettleForm((p) => ({ ...p, settlement_date: e.target.value }))} className={inputCls} />
-                            <button type="submit" disabled={parties.length === 0} className={btnIndigoCls}>
-                                Auto-Settle FIFO
-                            </button>
+                        <div className="grid grid-cols-2 gap-3">
+                            <ErpField label="Settlement Direction" required>
+                                <select value={settleForm.direction} onChange={(e) => setSettleForm((p) => ({ ...p, direction: e.target.value }))} className={selectCls}>
+                                    <option value="RECEIPT">Customer Receipt</option>
+                                    <option value="PAYMENT">Vendor Payment</option>
+                                </select>
+                            </ErpField>
+                            <ErpField label="Party" required>
+                                <select value={settleForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setSettleForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                    {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Cash / Bank Account" required>
+                                <select value={settleForm.account_id} onChange={(e) => setSettleForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
+                                    {(cashBankAccounts.length ? cashBankAccounts : accounts).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Settlement Amount (₹)" required>
+                                <input type="number" step="0.01" required placeholder="0.00" value={settleForm.amount} onChange={(e) => setSettleForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Settlement Date" required>
+                                <input type="date" required value={settleForm.settlement_date} onChange={(e) => setSettleForm((p) => ({ ...p, settlement_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <div className="flex items-end">
+                                <button type="submit" disabled={parties.length === 0} className={`${btnIndigoCls} w-full`}>
+                                    Auto-Settle FIFO
+                                </button>
+                            </div>
                         </div>
                     </form>
                 </div>
             )}
 
             {tab === 'list' && (
-                <div className={cardCls}>
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-base font-bold text-slate-900">Commercial Pipelines & Invoices ({documents.length})</h2>
-                        <button type="button" onClick={() => setTab('create')} className={btnEmeraldCls}>
-                            + New Invoice / Quote / Bill
-                        </button>
-                    </div>
-                    <div className="overflow-auto">
-                        <table className="w-full text-left text-xs">
-                            <thead className="border-b text-slate-500">
-                                <tr>
-                                    <th className="py-2">Doc No</th>
-                                    <th>Type</th>
-                                    <th>Party</th>
-                                    <th>Date</th>
-                                    <th className="text-right">Total</th>
-                                    <th className="text-right">Unpaid</th>
-                                    <th>Status</th>
-                                    <th className="text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {documents.map((d) => {
+                <div className="space-y-4">
+                    <ErpSectionToolbar
+                        title="Commercial Pipelines & Invoices"
+                        subtitle="Quotes, sales orders, tax invoices, GRNs, purchase bills & compliance actions"
+                        count={filteredDocuments.length}
+                        search={docSearch}
+                        onSearchChange={setDocSearch}
+                        searchPlaceholder="Search doc #, party..."
+                        actions={
+                            <>
+                                <select
+                                    aria-label="Filter documents by type"
+                                    value={docTypeFilter}
+                                    onChange={(e) => setDocTypeFilter(e.target.value)}
+                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                                >
+                                    <option value="ALL">All Doc Types</option>
+                                    {['QUOTE', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'TAX_INVOICE', 'PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'CREDIT_NOTE', 'DEBIT_NOTE'].map((t) => (
+                                        <option key={t} value={t}>{t.replace('_', ' ')}</option>
+                                    ))}
+                                </select>
+                                <button type="button" onClick={() => setTab('create')} className={btnEmeraldCls}>
+                                    <Plus className="h-3.5 w-3.5" /> New Document
+                                </button>
+                            </>
+                        }
+                    />
+                    <div className={cardCls}>
+                        <div className="overflow-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <th className="py-2 pr-3">Doc No</th>
+                                        <th className="py-2 pr-3">Type</th>
+                                        <th className="py-2 pr-3">Party</th>
+                                        <th className="py-2 pr-3">Date</th>
+                                        <th className="py-2 pr-3 text-right">Total</th>
+                                        <th className="py-2 pr-3 text-right">Unpaid</th>
+                                        <th className="py-2 pr-3">Status</th>
+                                        <th className="py-2 text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredDocuments.map((d) => {
                                     const nextTypes = CONVERSION_TARGETS[d.doc_type] ?? [];
                                     return (
                                         <tr key={d.id}>
@@ -568,8 +678,12 @@ export function DocumentsPanel({
                                         </tr>
                                     );
                                 })}
+                                {filteredDocuments.length === 0 && (
+                                    <ErpEmptyRow colSpan={8} message="No commercial documents match your filter." />
+                                )}
                             </tbody>
                         </table>
+                        </div>
                     </div>
                 </div>
             )}
@@ -581,19 +695,25 @@ export function DocumentsPanel({
                             e.preventDefault();
                             router.post(`/documents/${ewbDoc.id}/ewaybill`, { company_id: companyId, ...ewbForm }, { preserveScroll: true, onSuccess: () => setEwbDoc(null) });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">Generate E-Way Bill: {ewbDoc.doc_no}</h3>
-                        <input required placeholder="Vehicle No" value={ewbForm.vehicle_no} onChange={(e) => setEwbForm((p) => ({ ...p, vehicle_no: e.target.value }))} className={inputCls} />
-                        <input type="number" required placeholder="Distance (km)" value={ewbForm.distance_km} onChange={(e) => setEwbForm((p) => ({ ...p, distance_km: e.target.value }))} className={inputCls} />
-                        <select value={ewbForm.transport_mode} onChange={(e) => setEwbForm((p) => ({ ...p, transport_mode: e.target.value }))} className={selectCls}>
-                            <option value="ROAD">ROAD</option>
-                            <option value="RAIL">RAIL</option>
-                            <option value="AIR">AIR</option>
-                            <option value="SHIP">SHIP</option>
-                        </select>
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setEwbDoc(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <h3 className="text-sm font-bold text-slate-900">Generate E-Way Bill · {ewbDoc.doc_no}</h3>
+                        <ErpField label="Vehicle Number" required>
+                            <input required placeholder="MH12AB1234" value={ewbForm.vehicle_no} onChange={(e) => setEwbForm((p) => ({ ...p, vehicle_no: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Distance (Km)" required>
+                            <input type="number" required placeholder="120" value={ewbForm.distance_km} onChange={(e) => setEwbForm((p) => ({ ...p, distance_km: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Transport Mode" required>
+                            <select value={ewbForm.transport_mode} onChange={(e) => setEwbForm((p) => ({ ...p, transport_mode: e.target.value }))} className={selectCls}>
+                                <option value="ROAD">ROAD</option>
+                                <option value="RAIL">RAIL</option>
+                                <option value="AIR">AIR</option>
+                                <option value="SHIP">SHIP</option>
+                            </select>
+                        </ErpField>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setEwbDoc(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" className={btnIndigoCls}>Generate EWB</button>
                         </div>
                     </form>
@@ -610,18 +730,26 @@ export function DocumentsPanel({
                                 onSuccess: () => setCapDoc(null),
                             });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">Capitalize Purchase Bill {capDoc.doc_no} as Fixed Asset</h3>
-                        <select required value={capForm.category_id} onChange={(e) => setCapForm((p) => ({ ...p, category_id: e.target.value }))} className={selectCls}>
-                            {assetCategories.length === 0 && <option value="">Seed asset categories first</option>}
-                            {assetCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                        <input required placeholder="Asset Code" value={capForm.asset_code} onChange={(e) => setCapForm((p) => ({ ...p, asset_code: e.target.value }))} className={inputCls} />
-                        <input required placeholder="Asset Name" value={capForm.asset_name} onChange={(e) => setCapForm((p) => ({ ...p, asset_name: e.target.value }))} className={inputCls} />
-                        <input type="date" value={capForm.put_to_use_date} onChange={(e) => setCapForm((p) => ({ ...p, put_to_use_date: e.target.value }))} className={inputCls} />
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setCapDoc(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <h3 className="text-sm font-bold text-slate-900">Capitalize Purchase Bill · {capDoc.doc_no}</h3>
+                        <ErpField label="Asset Category" required>
+                            <select required value={capForm.category_id} onChange={(e) => setCapForm((p) => ({ ...p, category_id: e.target.value }))} className={selectCls}>
+                                {assetCategories.length === 0 && <option value="">Seed asset categories first</option>}
+                                {assetCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="Asset Code" required>
+                            <input required placeholder="FA-001" value={capForm.asset_code} onChange={(e) => setCapForm((p) => ({ ...p, asset_code: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Asset Name" required>
+                            <input required placeholder="Asset Name" value={capForm.asset_name} onChange={(e) => setCapForm((p) => ({ ...p, asset_name: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Put to Use Date" required>
+                            <input type="date" value={capForm.put_to_use_date} onChange={(e) => setCapForm((p) => ({ ...p, put_to_use_date: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setCapDoc(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" disabled={assetCategories.length === 0} className={btnEmeraldCls}>Capitalize</button>
                         </div>
                     </form>
@@ -638,17 +766,25 @@ export function DocumentsPanel({
                                 onSuccess: () => setFxDoc(null),
                             });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">AS-11 Foreign Currency Settlement · {fxDoc.doc_no}</h3>
-                        <select required value={fxSettleForm.bank_account_id} onChange={(e) => setFxSettleForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
-                            {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
-                        </select>
-                        <input required placeholder="Foreign Amount" value={fxSettleForm.foreign_amount} onChange={(e) => setFxSettleForm((p) => ({ ...p, foreign_amount: e.target.value }))} className={inputCls} />
-                        <input placeholder="Settlement Rate" value={fxSettleForm.settlement_rate} onChange={(e) => setFxSettleForm((p) => ({ ...p, settlement_rate: e.target.value }))} className={inputCls} />
-                        <input type="date" required value={fxSettleForm.settlement_date} onChange={(e) => setFxSettleForm((p) => ({ ...p, settlement_date: e.target.value }))} className={inputCls} />
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setFxDoc(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <h3 className="text-sm font-bold text-slate-900">AS-11 FX Settlement · {fxDoc.doc_no}</h3>
+                        <ErpField label="Bank Account" required>
+                            <select required value={fxSettleForm.bank_account_id} onChange={(e) => setFxSettleForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
+                                {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="Foreign Currency Amount" required>
+                            <input required placeholder="100.00" value={fxSettleForm.foreign_amount} onChange={(e) => setFxSettleForm((p) => ({ ...p, foreign_amount: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Settlement Exchange Rate (INR)">
+                            <input placeholder="86.50" value={fxSettleForm.settlement_rate} onChange={(e) => setFxSettleForm((p) => ({ ...p, settlement_rate: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Settlement Date" required>
+                            <input type="date" required value={fxSettleForm.settlement_date} onChange={(e) => setFxSettleForm((p) => ({ ...p, settlement_date: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setFxDoc(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" className={btnDarkCls}>Settle FX</button>
                         </div>
                     </form>
@@ -820,6 +956,7 @@ export function InventoryPanel({
 }) {
     const defaultDate = todayOrFyStart(fyStart);
     const [tab, setTab] = useState<'stock' | 'movements' | 'masters'>('stock');
+    const [itemSearch, setItemSearch] = useState('');
 
     const [itemForm, setItemForm] = useState({
         sku: '',
@@ -870,23 +1007,30 @@ export function InventoryPanel({
         discount_pct: '0',
     });
 
+    const filteredStockItems = useMemo(() => {
+        const list = stockSummary?.items ?? [];
+        const q = itemSearch.trim().toLowerCase();
+        if (!q) return list;
+        return list.filter((it: any) => `${it.sku} ${it.name} ${it.unit_code ?? ''}`.toLowerCase().includes(q));
+    }, [stockSummary, itemSearch]);
+
     return (
         <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
                 <div className={cardCls}>
-                    <div className="text-slate-500">Closing Stock Valuation</div>
+                    <div className="font-medium text-slate-500">Closing Stock Valuation</div>
                     <div className="mt-1 text-lg font-extrabold text-indigo-700">{fmtINR(stockSummary?.total_valuation_minor ?? 0)}</div>
                 </div>
                 <div className={cardCls}>
-                    <div className="text-slate-500">Godowns & SKUs</div>
+                    <div className="font-medium text-slate-500">Godowns &amp; SKUs</div>
                     <div className="mt-1 text-lg font-extrabold text-slate-900">{godowns.length} Godowns · {items.length} SKUs</div>
                 </div>
                 <div className={cardCls}>
-                    <div className="text-slate-500">Reorder / Expiry Alerts</div>
+                    <div className="font-medium text-slate-500">Reorder / Expiry Alerts</div>
                     <div className="mt-1 text-lg font-extrabold text-amber-700">{reorderAlerts.length} Low · {expiryAlerts.length} Expiring</div>
                 </div>
                 <div className={cardCls}>
-                    <div className="text-slate-500">Stock Ageing (0-30d / 90+d)</div>
+                    <div className="font-medium text-slate-500">Stock Ageing (0-30d / 90+d)</div>
                     <div className="mt-1 font-mono font-bold text-slate-900">
                         {fmtINR(stockAgeing?.summary?.['0_30_minor'] ?? 0)} / {fmtINR(stockAgeing?.summary?.['90_plus_minor'] ?? 0)}
                     </div>
@@ -906,65 +1050,101 @@ export function InventoryPanel({
             {tab === 'stock' && (
                 <div className="space-y-4">
                     {companyId > 0 && (
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                router.post('/items', { company_id: companyId, ...itemForm, base_unit_id: Number(itemForm.base_unit_id || units[0]?.id) }, {
-                                    preserveScroll: true,
-                                    onSuccess: () => setItemForm((p) => ({ ...p, sku: '', name: '', selling_price: '' })),
-                                });
-                            }}
-                            className={`${cardCls} space-y-2`}
+                        <ErpCollapsibleForm
+                            title="Create Inventory Item Master"
+                            subtitle="Add a new SKU with base UoM, FIFO/AVCO costing & GST selling rate"
+                            buttonLabel="Add Item"
                         >
-                            <h2 className="text-sm font-bold text-slate-900">Create Inventory Item Master</h2>
-                            <div className="grid grid-cols-3 gap-2">
-                                <input required placeholder="SKU" value={itemForm.sku} onChange={(e) => setItemForm((p) => ({ ...p, sku: e.target.value }))} className={inputCls} />
-                                <input required placeholder="Item Name" value={itemForm.name} onChange={(e) => setItemForm((p) => ({ ...p, name: e.target.value }))} className={`${inputCls} col-span-2`} />
-                                <select value={itemForm.base_unit_id || String(units[0]?.id ?? '')} onChange={(e) => setItemForm((p) => ({ ...p, base_unit_id: e.target.value }))} className={selectCls}>
-                                    {units.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
-                                </select>
-                                <select value={itemForm.valuation_method} onChange={(e) => setItemForm((p) => ({ ...p, valuation_method: e.target.value }))} className={selectCls}>
-                                    <option value="FIFO">FIFO</option>
-                                    <option value="AVCO">AVCO</option>
-                                    <option value="LIFO">LIFO</option>
-                                </select>
-                                <input required placeholder="Selling Price ₹" value={itemForm.selling_price} onChange={(e) => setItemForm((p) => ({ ...p, selling_price: e.target.value }))} className={inputCls} />
-                            </div>
-                            <button type="submit" disabled={units.length === 0} className={btnEmeraldCls}>+ Create Item</button>
-                        </form>
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post('/items', { company_id: companyId, ...itemForm, base_unit_id: Number(itemForm.base_unit_id || units[0]?.id) }, {
+                                        preserveScroll: true,
+                                        onSuccess: () => setItemForm((p) => ({ ...p, sku: '', name: '', selling_price: '' })),
+                                    });
+                                }}
+                                className="space-y-3"
+                            >
+                                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                    <ErpField label="SKU Code" required>
+                                        <input required placeholder="SKU-101" value={itemForm.sku} onChange={(e) => setItemForm((p) => ({ ...p, sku: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Item Name" required className="lg:col-span-2">
+                                        <input required placeholder="e.g. Premium Honey 500g" value={itemForm.name} onChange={(e) => setItemForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Base Unit" required>
+                                        <select value={itemForm.base_unit_id || String(units[0]?.id ?? '')} onChange={(e) => setItemForm((p) => ({ ...p, base_unit_id: e.target.value }))} className={selectCls}>
+                                            {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}
+                                        </select>
+                                    </ErpField>
+                                    <ErpField label="Costing Method" required>
+                                        <select value={itemForm.valuation_method} onChange={(e) => setItemForm((p) => ({ ...p, valuation_method: e.target.value }))} className={selectCls}>
+                                            <option value="FIFO">FIFO</option>
+                                            <option value="AVCO">AVCO</option>
+                                            <option value="LIFO">LIFO</option>
+                                        </select>
+                                    </ErpField>
+                                    <ErpField label="Selling Price (₹)" required>
+                                        <input type="number" step="0.01" required placeholder="0.00" value={itemForm.selling_price} onChange={(e) => setItemForm((p) => ({ ...p, selling_price: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="GST Rate (%)">
+                                        <input type="number" step="0.1" value={itemForm.gst_rate_pct} onChange={(e) => setItemForm((p) => ({ ...p, gst_rate_pct: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Reorder Alert Qty">
+                                        <input type="number" step="0.01" value={itemForm.reorder_level_qty} onChange={(e) => setItemForm((p) => ({ ...p, reorder_level_qty: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                </div>
+                                <div className="flex justify-end">
+                                    <button type="submit" disabled={units.length === 0} className={btnEmeraldCls}>+ Create Item</button>
+                                </div>
+                            </form>
+                        </ErpCollapsibleForm>
                     )}
 
-                    <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
-                        <h2 className="text-base font-bold text-slate-900">Inventory & Valuation ({items.length} SKUs)</h2>
-                        <table className="w-full text-left text-xs">
-                            <thead className="border-b text-slate-500">
-                                <tr>
-                                    <th className="py-2">SKU</th>
-                                    <th>Item</th>
-                                    <th>Unit</th>
-                                    <th>Method</th>
-                                    <th className="text-right">Qty</th>
-                                    <th className="text-right">Value</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {(stockSummary?.items ?? []).map((it: any) => (
-                                    <tr key={it.item_id}>
-                                        <td className="py-1.5 font-mono">{it.sku}</td>
-                                        <td className="font-semibold">
-                                            {it.name}
-                                            {it.below_reorder && (
-                                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">LOW</span>
-                                            )}
-                                        </td>
-                                        <td className="font-mono">{it.unit_code ?? 'PCS'}</td>
-                                        <td>{it.valuation_method}</td>
-                                        <td className="text-right font-mono">{Number(it.qty_on_hand)}</td>
-                                        <td className="text-right font-mono">{fmtINR(it.valuation_minor)}</td>
+                    <ErpSectionToolbar
+                        title="Inventory & Valuation"
+                        subtitle="Real-time closing quantities and cost valuation across all godowns"
+                        count={filteredStockItems.length}
+                        search={itemSearch}
+                        onSearchChange={setItemSearch}
+                        searchPlaceholder="Search SKU, item name..."
+                    />
+
+                    <div className={cardCls}>
+                        <div className="overflow-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <th className="py-2 pr-3">SKU</th>
+                                        <th className="py-2 pr-3">Item</th>
+                                        <th className="py-2 pr-3">Unit</th>
+                                        <th className="py-2 pr-3">Method</th>
+                                        <th className="py-2 pr-3 text-right">Qty</th>
+                                        <th className="py-2 text-right">Value</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredStockItems.map((it: any) => (
+                                        <tr key={it.item_id} className="hover:bg-slate-50/70">
+                                            <td className="py-2 pr-3 font-mono text-slate-600">{it.sku}</td>
+                                            <td className="py-2 pr-3 font-semibold text-slate-900">
+                                                {it.name}
+                                                {it.below_reorder && (
+                                                    <span className="ml-2"><ErpBadge tone="amber">LOW</ErpBadge></span>
+                                                )}
+                                            </td>
+                                            <td className="py-2 pr-3 font-mono">{it.unit_code ?? 'PCS'}</td>
+                                            <td className="py-2 pr-3">{it.valuation_method}</td>
+                                            <td className="py-2 pr-3 text-right font-mono">{Number(it.qty_on_hand)}</td>
+                                            <td className="py-2 text-right font-mono font-semibold">{fmtINR(it.valuation_minor)}</td>
+                                        </tr>
+                                    ))}
+                                    {filteredStockItems.length === 0 && (
+                                        <ErpEmptyRow colSpan={6} message="No stock items match your search." />
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             )}
@@ -980,26 +1160,40 @@ export function InventoryPanel({
                                 item_id: Number(inwardForm.item_id || items[0]?.id),
                             }, { preserveScroll: true });
                         }}
-                        className={`${cardCls} space-y-2`}
+                        className={`${cardCls} space-y-3`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Record Opening / Inward Stock</h2>
-                        <select value={inwardForm.godown_id} onChange={(e) => setInwardForm((p) => ({ ...p, godown_id: e.target.value }))} className={selectCls}>
-                            {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                        </select>
-                        <select value={inwardForm.item_id} onChange={(e) => setInwardForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
-                            {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
-                        </select>
-                        <div className="grid grid-cols-2 gap-1.5">
-                            <input required placeholder="Qty" value={inwardForm.qty} onChange={(e) => setInwardForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Cost ₹/unit" value={inwardForm.unit_cost} onChange={(e) => setInwardForm((p) => ({ ...p, unit_cost: e.target.value }))} className={inputCls} />
-                            <select value={inwardForm.movement_type} onChange={(e) => setInwardForm((p) => ({ ...p, movement_type: e.target.value }))} className={selectCls}>
-                                <option value="OPENING">Opening Stock</option>
-                                <option value="PURCHASE_IN">Purchase In</option>
-                                <option value="ADJUSTMENT_IN">Adjustment In</option>
+                        <ErpField label="Godown" required>
+                            <select value={inwardForm.godown_id} onChange={(e) => setInwardForm((p) => ({ ...p, godown_id: e.target.value }))} className={selectCls}>
+                                {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                             </select>
-                            <input type="date" required value={inwardForm.movement_date} onChange={(e) => setInwardForm((p) => ({ ...p, movement_date: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Inventory Item" required>
+                            <select value={inwardForm.item_id} onChange={(e) => setInwardForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Quantity" required>
+                                <input type="number" step="0.01" required value={inwardForm.qty} onChange={(e) => setInwardForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Unit Cost (₹)" required>
+                                <input type="number" step="0.01" required value={inwardForm.unit_cost} onChange={(e) => setInwardForm((p) => ({ ...p, unit_cost: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Movement Type">
+                                <select value={inwardForm.movement_type} onChange={(e) => setInwardForm((p) => ({ ...p, movement_type: e.target.value }))} className={selectCls}>
+                                    <option value="OPENING">Opening Stock</option>
+                                    <option value="PURCHASE_IN">Purchase In</option>
+                                    <option value="ADJUSTMENT_IN">Adjustment In</option>
+                                </select>
+                            </ErpField>
+                            <ErpField label="Date" required>
+                                <input type="date" required value={inwardForm.movement_date} onChange={(e) => setInwardForm((p) => ({ ...p, movement_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
                         </div>
-                        <input placeholder="Batch No (opt)" value={inwardForm.batch_no} onChange={(e) => setInwardForm((p) => ({ ...p, batch_no: e.target.value }))} className={inputCls} />
+                        <ErpField label="Batch / Lot No">
+                            <input placeholder="Optional batch code" value={inwardForm.batch_no} onChange={(e) => setInwardForm((p) => ({ ...p, batch_no: e.target.value }))} className={inputCls} />
+                        </ErpField>
                         <button type="submit" disabled={items.length === 0 || godowns.length === 0} className={`${btnEmeraldCls} w-full`}>Record Stock Inward</button>
                     </form>
 
@@ -1015,23 +1209,33 @@ export function InventoryPanel({
                                 to_godown_id: Number(transferForm.to_godown_id || godowns[1]?.id || godowns[0]?.id),
                             }, { preserveScroll: true });
                         }}
-                        className={`${cardCls} space-y-2`}
+                        className={`${cardCls} space-y-3`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Inter-Godown Stock Transfer</h2>
-                        <select value={transferForm.item_id || String(items[0]?.id ?? '')} onChange={(e) => setTransferForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
-                            {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
-                        </select>
-                        <select value={transferForm.from_godown_id || String(godowns[0]?.id ?? '')} onChange={(e) => setTransferForm((p) => ({ ...p, from_godown_id: e.target.value }))} className={selectCls}>
-                            {godowns.map((g) => <option key={g.id} value={g.id}>From: {g.name}</option>)}
-                        </select>
-                        <select value={transferForm.to_godown_id || String(godowns[1]?.id ?? godowns[0]?.id ?? '')} onChange={(e) => setTransferForm((p) => ({ ...p, to_godown_id: e.target.value }))} className={selectCls}>
-                            {godowns.map((g) => <option key={g.id} value={g.id}>To: {g.name}</option>)}
-                        </select>
-                        <div className="grid grid-cols-2 gap-1.5">
-                            <input required placeholder="Qty" value={transferForm.qty} onChange={(e) => setTransferForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={transferForm.transfer_date} onChange={(e) => setTransferForm((p) => ({ ...p, transfer_date: e.target.value }))} className={inputCls} />
+                        <ErpField label="Item to Transfer" required>
+                            <select value={transferForm.item_id || String(items[0]?.id ?? '')} onChange={(e) => setTransferForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="From Godown" required>
+                            <select value={transferForm.from_godown_id || String(godowns[0]?.id ?? '')} onChange={(e) => setTransferForm((p) => ({ ...p, from_godown_id: e.target.value }))} className={selectCls}>
+                                {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="To Godown" required>
+                            <select value={transferForm.to_godown_id || String(godowns[1]?.id ?? godowns[0]?.id ?? '')} onChange={(e) => setTransferForm((p) => ({ ...p, to_godown_id: e.target.value }))} className={selectCls}>
+                                {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Quantity" required>
+                                <input type="number" step="0.01" required value={transferForm.qty} onChange={(e) => setTransferForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Transfer Date" required>
+                                <input type="date" required value={transferForm.transfer_date} onChange={(e) => setTransferForm((p) => ({ ...p, transfer_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
                         </div>
-                        <button type="submit" disabled={items.length === 0 || godowns.length < 2} className={`${btnDarkCls} w-full disabled:opacity-40`}>Transfer Stock</button>
+                        <button type="submit" disabled={items.length === 0 || godowns.length < 2} className={`${btnDarkCls} w-full`}>Transfer Stock</button>
                     </form>
 
                     <form
@@ -1043,20 +1247,28 @@ export function InventoryPanel({
                                 item_id: Number(pvForm.item_id || items[0]?.id),
                             }, { preserveScroll: true });
                         }}
-                        className={`${cardCls} space-y-2`}
+                        className={`${cardCls} space-y-3`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Physical Stock Cycle Count</h2>
-                        <select value={pvForm.godown_id} onChange={(e) => setPvForm((p) => ({ ...p, godown_id: e.target.value }))} className={selectCls}>
-                            {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                        </select>
-                        <select value={pvForm.item_id} onChange={(e) => setPvForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
-                            {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
-                        </select>
-                        <div className="grid grid-cols-2 gap-1.5">
-                            <input required placeholder="Counted Qty" value={pvForm.counted_qty} onChange={(e) => setPvForm((p) => ({ ...p, counted_qty: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={pvForm.count_date} onChange={(e) => setPvForm((p) => ({ ...p, count_date: e.target.value }))} className={inputCls} />
+                        <ErpField label="Godown" required>
+                            <select value={pvForm.godown_id} onChange={(e) => setPvForm((p) => ({ ...p, godown_id: e.target.value }))} className={selectCls}>
+                                {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="Item" required>
+                            <select value={pvForm.item_id} onChange={(e) => setPvForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Physical Count Qty" required>
+                                <input type="number" step="0.01" required value={pvForm.counted_qty} onChange={(e) => setPvForm((p) => ({ ...p, counted_qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Count Date" required>
+                                <input type="date" required value={pvForm.count_date} onChange={(e) => setPvForm((p) => ({ ...p, count_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
                         </div>
-                        <label className="flex items-center gap-1.5 text-xs">
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
                             <input type="checkbox" checked={pvForm.post_stock_journal} onChange={(e) => setPvForm((p) => ({ ...p, post_stock_journal: e.target.checked }))} />
                             <span>Auto-post Stock Variance Journal</span>
                         </label>
@@ -1067,17 +1279,21 @@ export function InventoryPanel({
 
             {tab === 'masters' && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">Units ({units.length}) & Conversions ({unitConversions.length})</h2>
+                    <div className={`${cardCls} space-y-4`}>
+                        <h2 className="text-sm font-bold text-slate-900">Units ({units.length}) &amp; Conversions ({unitConversions.length})</h2>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/inventory/units', unitForm, { preserveScroll: true, onSuccess: () => setUnitForm({ code: '', name: '', decimal_places: '2' }) });
                             }}
-                            className="grid grid-cols-4 gap-1.5"
+                            className="grid grid-cols-4 gap-2 items-end"
                         >
-                            <input required placeholder="Code (BOX)" value={unitForm.code} onChange={(e) => setUnitForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input required placeholder="Unit Name" value={unitForm.name} onChange={(e) => setUnitForm((p) => ({ ...p, name: e.target.value }))} className={`${inputCls} col-span-2`} />
+                            <ErpField label="Unit Code" required>
+                                <input required placeholder="BOX" value={unitForm.code} onChange={(e) => setUnitForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Unit Name" required className="col-span-2">
+                                <input required placeholder="Carton Box" value={unitForm.name} onChange={(e) => setUnitForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnDarkCls}>Add Unit</button>
                         </form>
                         <form
@@ -1085,30 +1301,40 @@ export function InventoryPanel({
                                 e.preventDefault();
                                 router.post('/inventory/unit-conversions', convForm, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-1.5 border-t border-slate-200 pt-2"
+                            className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-3 items-end"
                         >
-                            <select value={convForm.from_unit_id} onChange={(e) => setConvForm((p) => ({ ...p, from_unit_id: e.target.value }))} className={selectCls}>
-                                {units.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
-                            </select>
-                            <select value={convForm.to_unit_id} onChange={(e) => setConvForm((p) => ({ ...p, to_unit_id: e.target.value }))} className={selectCls}>
-                                {units.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
-                            </select>
-                            <input required placeholder="Factor" value={convForm.factor} onChange={(e) => setConvForm((p) => ({ ...p, factor: e.target.value }))} className={inputCls} />
+                            <ErpField label="From Unit">
+                                <select value={convForm.from_unit_id} onChange={(e) => setConvForm((p) => ({ ...p, from_unit_id: e.target.value }))} className={selectCls}>
+                                    {units.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="To Unit">
+                                <select value={convForm.to_unit_id} onChange={(e) => setConvForm((p) => ({ ...p, to_unit_id: e.target.value }))} className={selectCls}>
+                                    {units.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Factor">
+                                <input required placeholder="12" value={convForm.factor} onChange={(e) => setConvForm((p) => ({ ...p, factor: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" disabled={units.length < 2} className={btnIndigoCls}>Link Ratio</button>
                         </form>
                     </div>
 
-                    <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">Godowns ({godowns.length}) & Price Lists ({priceLists.length})</h2>
+                    <div className={`${cardCls} space-y-4`}>
+                        <h2 className="text-sm font-bold text-slate-900">Godowns ({godowns.length}) &amp; Price Lists ({priceLists.length})</h2>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/inventory/godowns', godownForm, { preserveScroll: true, onSuccess: () => setGodownForm({ code: '', name: '', address: '', is_default: false }) });
                             }}
-                            className="grid grid-cols-4 gap-1.5"
+                            className="grid grid-cols-4 gap-2 items-end"
                         >
-                            <input required placeholder="Code (GDN-2)" value={godownForm.code} onChange={(e) => setGodownForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input required placeholder="Godown Name" value={godownForm.name} onChange={(e) => setGodownForm((p) => ({ ...p, name: e.target.value }))} className={`${inputCls} col-span-2`} />
+                            <ErpField label="Godown Code" required>
+                                <input required placeholder="GDN-2" value={godownForm.code} onChange={(e) => setGodownForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Godown Name" required className="col-span-2">
+                                <input required placeholder="Bhiwandi Hub" value={godownForm.name} onChange={(e) => setGodownForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnDarkCls}>Add Godown</button>
                         </form>
                         <form
@@ -1116,20 +1342,30 @@ export function InventoryPanel({
                                 e.preventDefault();
                                 router.post('/inventory/price-lists', { ...plForm, item_id: Number(plForm.item_id || items[0]?.id) }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-1.5 border-t border-slate-200 pt-2"
+                            className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-3 items-end"
                         >
-                            <input required placeholder="Code (PL-W)" value={plForm.code} onChange={(e) => setPlForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input required placeholder="Name" value={plForm.name} onChange={(e) => setPlForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                            <select value={plForm.tier} onChange={(e) => setPlForm((p) => ({ ...p, tier: e.target.value }))} className={selectCls}>
-                                <option value="RETAIL">RETAIL</option>
-                                <option value="WHOLESALE">WHOLESALE</option>
-                                <option value="DEALER">DEALER</option>
-                                <option value="VIP">VIP</option>
-                            </select>
-                            <input required placeholder="Price ₹" value={plForm.unit_price} onChange={(e) => setPlForm((p) => ({ ...p, unit_price: e.target.value }))} className={inputCls} />
-                            <select value={plForm.item_id} onChange={(e) => setPlForm((p) => ({ ...p, item_id: e.target.value }))} className={`${selectCls} col-span-3`}>
-                                {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
-                            </select>
+                            <ErpField label="Code" required>
+                                <input required placeholder="PL-W" value={plForm.code} onChange={(e) => setPlForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="List Name" required>
+                                <input required placeholder="Wholesale" value={plForm.name} onChange={(e) => setPlForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Customer Tier">
+                                <select value={plForm.tier} onChange={(e) => setPlForm((p) => ({ ...p, tier: e.target.value }))} className={selectCls}>
+                                    <option value="RETAIL">RETAIL</option>
+                                    <option value="WHOLESALE">WHOLESALE</option>
+                                    <option value="DEALER">DEALER</option>
+                                    <option value="VIP">VIP</option>
+                                </select>
+                            </ErpField>
+                            <ErpField label="Tier Rate (₹)" required>
+                                <input type="number" step="0.01" required value={plForm.unit_price} onChange={(e) => setPlForm((p) => ({ ...p, unit_price: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Item" className="col-span-3">
+                                <select value={plForm.item_id} onChange={(e) => setPlForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                    {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                </select>
+                            </ErpField>
                             <button type="submit" disabled={items.length === 0} className={btnEmeraldCls}>Save Tier</button>
                         </form>
                     </div>
@@ -1197,6 +1433,15 @@ export function TaxPanel({
         from_date: taxFilters?.from_date ?? fyStart ?? '2026-04-01',
         to_date: taxFilters?.to_date ?? fyEnd ?? '2027-03-31',
     });
+    const [gstr2bRow, setGstr2bRow] = useState({
+        supplier_gstin: '27AAACS1111A1Z1',
+        invoice_no: 'BILL-1',
+        invoice_date: taxFilters?.from_date ?? fyStart ?? '2026-04-10',
+        taxable_amount: '1000',
+        cgst_amount: '90',
+        sgst_amount: '90',
+    });
+    const [showGstr2bJson, setShowGstr2bJson] = useState(false);
     const [gstr2bJson, setGstr2bJson] = useState('[{"supplier_gstin":"27AAACS1111A1Z1","invoice_no":"BILL-1","invoice_date":"2026-04-10","invoice_value_minor":118000,"taxable_minor":100000,"cgst_minor":9000,"sgst_minor":9000}]');
     const [tdsForm, setTdsForm] = useState({
         party_id: String(parties[0]?.id ?? ''),
@@ -1224,9 +1469,59 @@ export function TaxPanel({
         approved_rate_pct: '1.5',
         limit_amount: '500000',
     });
+    const [imsRow, setImsRow] = useState({
+        supplier_gstin: '27AAACS1111A1Z1',
+        invoice_no: 'IMS-101',
+        invoice_date: taxFilters?.from_date ?? fyStart ?? '2026-04-12',
+        taxable_amount: '1000',
+        tax_amount: '180',
+    });
+    const [showImsJson, setShowImsJson] = useState(false);
     const [imsJson, setImsJson] = useState('[{"supplier_gstin":"27AAACS1111A1Z1","invoice_no":"IMS-101","invoice_date":"2026-04-12","taxable_minor":100000,"tax_minor":18000}]');
 
     const unpaidTdsIds = (form26q?.deductees ?? []).filter((d: any) => d.status === 'DEDUCTED').map((d: any) => d.id);
+
+    const submitGstr2b = (e: React.FormEvent) => {
+        e.preventDefault();
+        const taxableMinor = Math.round((Number(gstr2bRow.taxable_amount) || 0) * 100);
+        const cgstMinor = Math.round((Number(gstr2bRow.cgst_amount) || 0) * 100);
+        const sgstMinor = Math.round((Number(gstr2bRow.sgst_amount) || 0) * 100);
+        const payloadJson = showGstr2bJson
+            ? gstr2bJson
+            : JSON.stringify([
+                  {
+                      supplier_gstin: gstr2bRow.supplier_gstin.trim().toUpperCase(),
+                      invoice_no: gstr2bRow.invoice_no.trim(),
+                      invoice_date: gstr2bRow.invoice_date,
+                      invoice_value_minor: taxableMinor + cgstMinor + sgstMinor,
+                      taxable_minor: taxableMinor,
+                      cgst_minor: cgstMinor,
+                      sgst_minor: sgstMinor,
+                  },
+              ]);
+        router.post('/tax/gstr2b/import', {
+            company_id: companyId,
+            branch_id: branchId,
+            return_period: filters.return_period,
+            entries_json: payloadJson,
+        }, { preserveScroll: true });
+    };
+
+    const submitIms = (e: React.FormEvent) => {
+        e.preventDefault();
+        const payloadJson = showImsJson
+            ? imsJson
+            : JSON.stringify([
+                  {
+                      supplier_gstin: imsRow.supplier_gstin.trim().toUpperCase(),
+                      invoice_no: imsRow.invoice_no.trim(),
+                      invoice_date: imsRow.invoice_date,
+                      taxable_minor: Math.round((Number(imsRow.taxable_amount) || 0) * 100),
+                      tax_minor: Math.round((Number(imsRow.tax_amount) || 0) * 100),
+                  },
+              ]);
+        router.post('/pro/ims/sync', { supplies_json: payloadJson }, { preserveScroll: true });
+    };
 
     return (
         <div className="space-y-4">
@@ -1235,42 +1530,38 @@ export function TaxPanel({
                     e.preventDefault();
                     router.get('/pro/tax', filters);
                 }}
-                className={`${cardCls} flex flex-wrap items-end justify-between gap-2 text-xs`}
+                className={`${cardCls} flex flex-wrap items-end justify-between gap-3 text-xs`}
             >
-                <div className="flex flex-wrap gap-2">
-                    <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-500">Return Period (MMYYYY)</label>
+                <div className="flex flex-wrap items-end gap-2.5">
+                    <ErpField label="Return Period (MMYYYY)">
                         <input value={filters.return_period} onChange={(e) => setFilters((p) => ({ ...p, return_period: e.target.value }))} className={`${inputCls} !w-28 font-mono`} />
-                    </div>
-                    <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-500">TDS Quarter</label>
+                    </ErpField>
+                    <ErpField label="TDS Quarter">
                         <select value={filters.quarter} onChange={(e) => setFilters((p) => ({ ...p, quarter: e.target.value }))} className={`${selectCls} !w-24`}>
                             <option value="Q1">Q1</option>
                             <option value="Q2">Q2</option>
                             <option value="Q3">Q3</option>
                             <option value="Q4">Q4</option>
                         </select>
-                    </div>
-                    <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-500">From Date</label>
+                    </ErpField>
+                    <ErpField label="From Date">
                         <input type="date" value={filters.from_date} onChange={(e) => setFilters((p) => ({ ...p, from_date: e.target.value }))} className={`${inputCls} !w-36`} />
-                    </div>
-                    <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-500">To Date</label>
+                    </ErpField>
+                    <ErpField label="To Date">
                         <input type="date" value={filters.to_date} onChange={(e) => setFilters((p) => ({ ...p, to_date: e.target.value }))} className={`${inputCls} !w-36`} />
-                    </div>
-                    <button type="submit" className={`${btnDarkCls} self-end`}>Apply Period</button>
+                    </ErpField>
+                    <button type="submit" className={btnDarkCls}>Apply Period</button>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                     <a
                         href={`/tax/export/gstr1?return_period=${filters.return_period}&from_date=${filters.from_date}&to_date=${filters.to_date}`}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 font-semibold text-slate-700"
+                        className={btnOutlineCls}
                     >
                         Export GSTR-1 JSON
                     </a>
                     <a
                         href={`/tax/export/gstr3b?return_period=${filters.return_period}&from_date=${filters.from_date}&to_date=${filters.to_date}`}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 font-semibold text-slate-700"
+                        className={btnOutlineCls}
                     >
                         Export GSTR-3B JSON
                     </a>
@@ -1293,51 +1584,89 @@ export function TaxPanel({
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-xs">
                         <div className={cardCls}>
                             <div className="font-bold text-slate-900">GSTR-1 Outward ({filters.return_period})</div>
-                            <div className="mt-2">B2B Buyers: <strong>{gstr1?.b2b?.length ?? 0}</strong></div>
-                            <div>B2CS Buckets: <strong>{gstr1?.b2cs?.length ?? 0}</strong></div>
-                            <div>HSN Rows: <strong>{gstr1?.hsn?.data?.length ?? 0}</strong></div>
+                            <div className="mt-2 space-y-1">
+                                <div>B2B Buyers: <strong>{gstr1?.b2b?.length ?? 0}</strong></div>
+                                <div>B2CS Buckets: <strong>{gstr1?.b2cs?.length ?? 0}</strong></div>
+                                <div>HSN Rows: <strong>{gstr1?.hsn?.data?.length ?? 0}</strong></div>
+                            </div>
                         </div>
                         <div className={cardCls}>
                             <div className="font-bold text-slate-900">GSTR-3B Liability ({filters.return_period})</div>
-                            <div className="mt-2">Outward Taxable: <strong>{fmtINR(outTaxableMinor)}</strong></div>
-                            <div>Eligible ITC: <strong>{fmtINR(eligibleItcMinor)}</strong></div>
-                            <div>Net Payable: <strong>{fmtINR(netCashPayableMinor)}</strong></div>
+                            <div className="mt-2 space-y-1">
+                                <div>Outward Taxable: <strong>{fmtINR(outTaxableMinor)}</strong></div>
+                                <div>Eligible ITC: <strong>{fmtINR(eligibleItcMinor)}</strong></div>
+                                <div>Net Payable: <strong>{fmtINR(netCashPayableMinor)}</strong></div>
+                            </div>
                         </div>
                         <div className={cardCls}>
                             <div className="font-bold text-slate-900">Composition Scheme Estimator (CMP-08)</div>
-                            <div className="mt-2">Turnover: <strong>{fmtINR(compositionTax?.turnover_minor ?? outTaxableMinor)}</strong></div>
-                            <div>Tax Payable: <strong>{fmtINR(compositionTax?.tax_payable_minor ?? compositionTax?.total_tax_minor ?? 0)}</strong></div>
-                            <div className="text-slate-500">Rate: {((compositionTax?.rate_bps ?? 100) / 100).toFixed(2)}%</div>
+                            <div className="mt-2 space-y-1">
+                                <div>Turnover: <strong>{fmtINR(compositionTax?.turnover_minor ?? outTaxableMinor)}</strong></div>
+                                <div>Tax Payable: <strong>{fmtINR(compositionTax?.tax_payable_minor ?? compositionTax?.total_tax_minor ?? 0)}</strong></div>
+                                <div className="text-slate-500">Rate: {((compositionTax?.rate_bps ?? 100) / 100).toFixed(2)}%</div>
+                            </div>
                         </div>
                     </div>
 
                     {companyId > 0 && (
-                        <div className={`${cardCls} space-y-2.5`}>
-                            <div className="flex items-center justify-between">
-                                <h2 className="text-sm font-bold text-slate-900">GSTR-2B Import & ITC Reconciliation ({gstr2bEntries.length})</h2>
-                                <button
-                                    type="button"
-                                    onClick={() => router.post('/tax/gstr2b/reconcile', { company_id: companyId, branch_id: branchId, ...filters }, { preserveScroll: true })}
-                                    className={btnIndigoCls}
-                                >
-                                    Reconcile 2B
-                                </button>
+                        <div className={`${cardCls} space-y-4`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">GSTR-2B Import &amp; ITC Reconciliation ({gstr2bEntries.length})</h2>
+                                    <p className="text-xs text-slate-500">Add a supplier GSTR-2B entry cleanly or switch to bulk JSON paste</p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button type="button" onClick={() => setShowGstr2bJson((v) => !v)} className={btnOutlineCls}>
+                                        {showGstr2bJson ? 'Structured Entry' : 'Bulk JSON Mode'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post('/tax/gstr2b/reconcile', { company_id: companyId, branch_id: branchId, ...filters }, { preserveScroll: true })}
+                                        className={btnIndigoCls}
+                                    >
+                                        Reconcile 2B
+                                    </button>
+                                </div>
                             </div>
-                            <textarea rows={2} value={gstr2bJson} onChange={(e) => setGstr2bJson(e.target.value)} className={`${inputCls} font-mono`} />
-                            <button
-                                type="button"
-                                onClick={() => router.post('/tax/gstr2b/import', { company_id: companyId, branch_id: branchId, return_period: filters.return_period, entries_json: gstr2bJson }, { preserveScroll: true })}
-                                className={btnEmeraldCls}
-                            >
-                                Import GSTR-2B JSON
-                            </button>
-                            <div className="max-h-36 overflow-auto divide-y divide-slate-100 text-xs">
+                            <form onSubmit={submitGstr2b} className="space-y-3">
+                                {showGstr2bJson ? (
+                                    <ErpField label="Bulk GSTR-2B Entries (JSON Array)">
+                                        <textarea rows={3} value={gstr2bJson} onChange={(e) => setGstr2bJson(e.target.value)} className={`${inputCls} font-mono`} />
+                                    </ErpField>
+                                ) : (
+                                    <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                                        <ErpField label="Supplier GSTIN" required>
+                                            <input required value={gstr2bRow.supplier_gstin} onChange={(e) => setGstr2bRow((p) => ({ ...p, supplier_gstin: e.target.value }))} className={inputCls} />
+                                        </ErpField>
+                                        <ErpField label="Invoice No" required>
+                                            <input required value={gstr2bRow.invoice_no} onChange={(e) => setGstr2bRow((p) => ({ ...p, invoice_no: e.target.value }))} className={inputCls} />
+                                        </ErpField>
+                                        <ErpField label="Invoice Date" required>
+                                            <input type="date" required value={gstr2bRow.invoice_date} onChange={(e) => setGstr2bRow((p) => ({ ...p, invoice_date: e.target.value }))} className={inputCls} />
+                                        </ErpField>
+                                        <ErpField label="Taxable (₹)" required>
+                                            <input type="number" step="0.01" required value={gstr2bRow.taxable_amount} onChange={(e) => setGstr2bRow((p) => ({ ...p, taxable_amount: e.target.value }))} className={inputCls} />
+                                        </ErpField>
+                                        <ErpField label="CGST (₹)">
+                                            <input type="number" step="0.01" value={gstr2bRow.cgst_amount} onChange={(e) => setGstr2bRow((p) => ({ ...p, cgst_amount: e.target.value }))} className={inputCls} />
+                                        </ErpField>
+                                        <ErpField label="SGST (₹)">
+                                            <input type="number" step="0.01" value={gstr2bRow.sgst_amount} onChange={(e) => setGstr2bRow((p) => ({ ...p, sgst_amount: e.target.value }))} className={inputCls} />
+                                        </ErpField>
+                                    </div>
+                                )}
+                                <button type="submit" className={btnEmeraldCls}>
+                                    {showGstr2bJson ? 'Import Bulk GSTR-2B' : 'Import 2B Entry'}
+                                </button>
+                            </form>
+                            <div className="max-h-44 overflow-auto divide-y divide-slate-100 text-xs">
                                 {gstr2bEntries.map((g: any) => (
-                                    <div key={g.id} className="flex justify-between py-1">
-                                        <span>{g.invoice_no} ({g.supplier_gstin})</span>
-                                        <span className="font-mono font-semibold">{g.recon_status}</span>
+                                    <div key={g.id} className="flex justify-between py-1.5">
+                                        <span><strong>{g.invoice_no}</strong> ({g.supplier_gstin})</span>
+                                        <ErpBadge tone={g.recon_status === 'MATCHED' ? 'emerald' : 'amber'}>{g.recon_status}</ErpBadge>
                                     </div>
                                 ))}
+                                {gstr2bEntries.length === 0 && <p className="py-4 text-center text-slate-400">No GSTR-2B records imported for this period.</p>}
                             </div>
                         </div>
                     )}
@@ -1346,7 +1675,7 @@ export function TaxPanel({
 
             {tab === 'slabs' && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`${cardCls} space-y-2.5`}>
+                    <div className={`${cardCls} space-y-3`}>
                         <h2 className="text-sm font-bold text-slate-900">HSN / SAC GST Rate Slabs ({gstRateSlabs.length})</h2>
                         <form
                             onSubmit={(e) => {
@@ -1356,17 +1685,25 @@ export function TaxPanel({
                                     onSuccess: () => setSlabForm((p) => ({ ...p, hsn_sac: '', description: '' })),
                                 });
                             }}
-                            className="grid grid-cols-2 gap-1.5"
+                            className="grid grid-cols-2 gap-2.5"
                         >
-                            <input required placeholder="HSN / SAC (e.g. 998314)" value={slabForm.hsn_sac} onChange={(e) => setSlabForm((p) => ({ ...p, hsn_sac: e.target.value }))} className={inputCls} />
-                            <input required placeholder="GST Rate % (e.g. 18)" value={slabForm.gst_rate_pct} onChange={(e) => setSlabForm((p) => ({ ...p, gst_rate_pct: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Description" value={slabForm.description} onChange={(e) => setSlabForm((p) => ({ ...p, description: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={slabForm.effective_from} onChange={(e) => setSlabForm((p) => ({ ...p, effective_from: e.target.value }))} className={inputCls} />
+                            <ErpField label="HSN / SAC Code" required>
+                                <input required placeholder="998314" value={slabForm.hsn_sac} onChange={(e) => setSlabForm((p) => ({ ...p, hsn_sac: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="GST Rate (%)" required>
+                                <input type="number" step="0.1" required placeholder="18" value={slabForm.gst_rate_pct} onChange={(e) => setSlabForm((p) => ({ ...p, gst_rate_pct: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Description" required>
+                                <input required placeholder="IT Consulting" value={slabForm.description} onChange={(e) => setSlabForm((p) => ({ ...p, description: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Effective From" required>
+                                <input type="date" required value={slabForm.effective_from} onChange={(e) => setSlabForm((p) => ({ ...p, effective_from: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={`${btnEmeraldCls} col-span-2`}>Save Rate Slab</button>
                         </form>
                         <div className="max-h-44 overflow-auto divide-y divide-slate-100 text-xs">
                             {gstRateSlabs.map((s) => (
-                                <div key={s.id} className="flex justify-between py-1">
+                                <div key={s.id} className="flex justify-between py-1.5">
                                     <span className="font-mono font-bold">{s.hsn_sac} · {s.description}</span>
                                     <span>{((s.gst_rate_bps ?? 0) / 100).toFixed(1)}%</span>
                                 </div>
@@ -1375,7 +1712,7 @@ export function TaxPanel({
                     </div>
 
                     <div className={`${cardCls} space-y-2.5`}>
-                        <h2 className="text-sm font-bold text-slate-900">e-Invoice IRNs ({einvoices.length}) & E-Way Bills ({ewayBills.length})</h2>
+                        <h2 className="text-sm font-bold text-slate-900">e-Invoice IRNs ({einvoices.length}) &amp; E-Way Bills ({ewayBills.length})</h2>
                         <div className="max-h-56 overflow-auto divide-y divide-slate-100 text-xs">
                             {einvoices.length === 0 && ewayBills.length === 0 && <p className="py-4 text-center text-slate-500">Generate IRN or EWB from Documents tab.</p>}
                             {einvoices.map((ir) => (
@@ -1408,8 +1745,8 @@ export function TaxPanel({
 
             {tab === 'tds' && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`${cardCls} space-y-2.5`}>
-                        <h2 className="text-sm font-bold text-slate-900">TDS Deduction & ITNS 281 Challan ({filters.quarter})</h2>
+                    <div className={`${cardCls} space-y-3`}>
+                        <h2 className="text-sm font-bold text-slate-900">TDS Deduction &amp; ITNS 281 Challan ({filters.quarter})</h2>
                         <div className="text-xs text-slate-600">
                             Form 26Q Deducted: <strong>{fmtINR(form26q?.total_tds_deducted_minor ?? 0)}</strong> · Clause 44 Expense: <strong>{fmtINR(clause44?.total_expenditure_minor ?? 0)}</strong>
                         </div>
@@ -1424,13 +1761,19 @@ export function TaxPanel({
                                     party_id: Number(tdsForm.party_id || parties[0]?.id),
                                 }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-1.5"
+                            className="grid grid-cols-4 gap-2 items-end"
                         >
-                            <select value={tdsForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setTdsForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
-                                {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                            <input required placeholder="Sec (194J)" value={tdsForm.section_code} onChange={(e) => setTdsForm((p) => ({ ...p, section_code: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Gross ₹" value={tdsForm.gross_amount} onChange={(e) => setTdsForm((p) => ({ ...p, gross_amount: e.target.value }))} className={inputCls} />
+                            <ErpField label="Deductee Party">
+                                <select value={tdsForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setTdsForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                    {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Section">
+                                <input required placeholder="194J" value={tdsForm.section_code} onChange={(e) => setTdsForm((p) => ({ ...p, section_code: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Gross (₹)">
+                                <input type="number" step="0.01" required value={tdsForm.gross_amount} onChange={(e) => setTdsForm((p) => ({ ...p, gross_amount: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnDarkCls}>Deduct TDS</button>
                         </form>
                         <form
@@ -1445,14 +1788,20 @@ export function TaxPanel({
                                     tds_entry_ids: unpaidTdsIds,
                                 }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-1.5 border-t border-slate-200 pt-2"
+                            className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-3 items-end"
                         >
-                            <input required placeholder="Challan No" value={challanForm.challan_no} onChange={(e) => setChallanForm((p) => ({ ...p, challan_no: e.target.value }))} className={inputCls} />
-                            <input required placeholder="BSR" value={challanForm.bsr_code} onChange={(e) => setChallanForm((p) => ({ ...p, bsr_code: e.target.value }))} className={inputCls} />
-                            <select value={challanForm.bank_account_id} onChange={(e) => setChallanForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
-                                {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
-                            </select>
-                            <button type="submit" disabled={unpaidTdsIds.length === 0 || bankAccounts.length === 0} className={`${btnAmberCls} disabled:opacity-40`}>
+                            <ErpField label="Challan No">
+                                <input required value={challanForm.challan_no} onChange={(e) => setChallanForm((p) => ({ ...p, challan_no: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="BSR Code">
+                                <input required value={challanForm.bsr_code} onChange={(e) => setChallanForm((p) => ({ ...p, bsr_code: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Bank Account">
+                                <select value={challanForm.bank_account_id} onChange={(e) => setChallanForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
+                                    {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
+                                </select>
+                            </ErpField>
+                            <button type="submit" disabled={unpaidTdsIds.length === 0 || bankAccounts.length === 0} className={btnAmberCls}>
                                 Pay 281 ({unpaidTdsIds.length})
                             </button>
                         </form>
@@ -1466,7 +1815,7 @@ export function TaxPanel({
                         </div>
                     </div>
 
-                    <div className={`${cardCls} space-y-2.5`}>
+                    <div className={`${cardCls} space-y-3`}>
                         <h2 className="text-sm font-bold text-slate-900">Form 13 Lower / Nil TDS Certificates ({tdsLowerCerts.length})</h2>
                         <form
                             onSubmit={(e) => {
@@ -1476,16 +1825,28 @@ export function TaxPanel({
                                     party_id: Number(lowerCertForm.party_id || parties[0]?.id),
                                 }, { preserveScroll: true, onSuccess: () => setLowerCertForm((p) => ({ ...p, certificate_no: '' })) });
                             }}
-                            className="grid grid-cols-2 gap-1.5"
+                            className="grid grid-cols-2 gap-2.5"
                         >
-                            <select value={lowerCertForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setLowerCertForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
-                                {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                            <input required placeholder="Section (e.g. 194J)" value={lowerCertForm.section_code} onChange={(e) => setLowerCertForm((p) => ({ ...p, section_code: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Certificate No" value={lowerCertForm.certificate_no} onChange={(e) => setLowerCertForm((p) => ({ ...p, certificate_no: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Approved % (e.g. 1.5)" value={lowerCertForm.approved_rate_pct} onChange={(e) => setLowerCertForm((p) => ({ ...p, approved_rate_pct: e.target.value }))} className={inputCls} />
-                            <input placeholder="Limit ₹" value={lowerCertForm.limit_amount} onChange={(e) => setLowerCertForm((p) => ({ ...p, limit_amount: e.target.value }))} className={inputCls} />
-                            <button type="submit" disabled={parties.length === 0} className={btnEmeraldCls}>Save Form 13 Cert</button>
+                            <ErpField label="Party" required>
+                                <select value={lowerCertForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setLowerCertForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                    {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="TDS Section" required>
+                                <input required placeholder="194J" value={lowerCertForm.section_code} onChange={(e) => setLowerCertForm((p) => ({ ...p, section_code: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Certificate No" required>
+                                <input required placeholder="F13-2026-001" value={lowerCertForm.certificate_no} onChange={(e) => setLowerCertForm((p) => ({ ...p, certificate_no: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Approved Rate (%)" required>
+                                <input required placeholder="1.5" value={lowerCertForm.approved_rate_pct} onChange={(e) => setLowerCertForm((p) => ({ ...p, approved_rate_pct: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Limit Amount (₹)">
+                                <input placeholder="500000" value={lowerCertForm.limit_amount} onChange={(e) => setLowerCertForm((p) => ({ ...p, limit_amount: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <div className="flex items-end">
+                                <button type="submit" disabled={parties.length === 0} className={`${btnEmeraldCls} w-full`}>Save Form 13 Cert</button>
+                            </div>
                         </form>
                         <div className="max-h-36 overflow-auto divide-y divide-slate-100 text-xs">
                             {tdsLowerCerts.map((c) => (
@@ -1501,16 +1862,39 @@ export function TaxPanel({
 
             {tab === 'ims' && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`${cardCls} space-y-2.5`}>
-                        <h2 className="text-sm font-bold text-slate-900">Sync GSTN IMS Supplier Supplies ({imsActions.length})</h2>
-                        <textarea rows={2} value={imsJson} onChange={(e) => setImsJson(e.target.value)} className={`${inputCls} font-mono`} />
-                        <button
-                            type="button"
-                            onClick={() => router.post('/pro/ims/sync', { supplies_json: imsJson }, { preserveScroll: true })}
-                            className={btnIndigoCls}
-                        >
-                            Sync IMS Feed
-                        </button>
+                    <div className={`${cardCls} space-y-3`}>
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-sm font-bold text-slate-900">Sync GSTN IMS Supplier Supplies ({imsActions.length})</h2>
+                            <button type="button" onClick={() => setShowImsJson((v) => !v)} className={btnOutlineCls}>
+                                {showImsJson ? 'Structured Entry' : 'Bulk JSON'}
+                            </button>
+                        </div>
+                        <form onSubmit={submitIms} className="space-y-3">
+                            {showImsJson ? (
+                                <ErpField label="IMS Supplies JSON">
+                                    <textarea rows={2} value={imsJson} onChange={(e) => setImsJson(e.target.value)} className={`${inputCls} font-mono`} />
+                                </ErpField>
+                            ) : (
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <ErpField label="Supplier GSTIN" required>
+                                        <input required value={imsRow.supplier_gstin} onChange={(e) => setImsRow((p) => ({ ...p, supplier_gstin: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Invoice No" required>
+                                        <input required value={imsRow.invoice_no} onChange={(e) => setImsRow((p) => ({ ...p, invoice_no: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Invoice Date" required>
+                                        <input type="date" required value={imsRow.invoice_date} onChange={(e) => setImsRow((p) => ({ ...p, invoice_date: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Taxable / Tax (₹)" required>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            <input type="number" step="0.01" required placeholder="Taxable" value={imsRow.taxable_amount} onChange={(e) => setImsRow((p) => ({ ...p, taxable_amount: e.target.value }))} className={inputCls} />
+                                            <input type="number" step="0.01" required placeholder="Tax" value={imsRow.tax_amount} onChange={(e) => setImsRow((p) => ({ ...p, tax_amount: e.target.value }))} className={inputCls} />
+                                        </div>
+                                    </ErpField>
+                                </div>
+                            )}
+                            <button type="submit" className={btnIndigoCls}>Sync IMS Feed</button>
+                        </form>
                         <div className="max-h-44 overflow-auto divide-y divide-slate-100 text-xs">
                             {imsActions.map((ims) => (
                                 <div key={ims.id} className="flex items-center justify-between py-1.5">
@@ -1529,7 +1913,7 @@ export function TaxPanel({
 
                     <div className={`${cardCls} space-y-2.5`}>
                         <h2 className="text-sm font-bold text-slate-900">
-                            14th Cutoff Shield Alerts ({imsRiskAlerts.length}) & DPI Logs ({dpiSyncLogs.length})
+                            14th Cutoff Shield Alerts ({imsRiskAlerts.length}) &amp; DPI Logs ({dpiSyncLogs.length})
                         </h2>
                         <div className="max-h-44 overflow-auto divide-y divide-slate-100 text-xs">
                             {imsRiskAlerts.map((al: any, i: number) => (

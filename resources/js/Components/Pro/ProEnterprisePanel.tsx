@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
+import { ErpField } from './ErpUi';
 import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
@@ -592,14 +593,20 @@ export function ProEnterprisePanel({
                                         events: webhookForm.events.split(',').map((s) => s.trim()).filter(Boolean),
                                     }, { preserveScroll: true, onSuccess: () => setWebhookForm((p) => ({ ...p, name: '', target_url: '' })) });
                                 }}
-                                className="grid grid-cols-3 gap-1.5"
+                                className="grid grid-cols-3 gap-2 items-end"
                             >
-                                <input required placeholder="Webhook Name" value={webhookForm.name} onChange={(e) => setWebhookForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                                <input required type="url" placeholder="https://..." value={webhookForm.target_url} onChange={(e) => setWebhookForm((p) => ({ ...p, target_url: e.target.value }))} className={inputCls} />
+                                <ErpField label="Endpoint Name" required>
+                                    <input required placeholder="ERP Sync Hook" value={webhookForm.name} onChange={(e) => setWebhookForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Target HTTPS URL" required>
+                                    <input required type="url" placeholder="https://..." value={webhookForm.target_url} onChange={(e) => setWebhookForm((p) => ({ ...p, target_url: e.target.value }))} className={inputCls} />
+                                </ErpField>
                                 <button type="submit" className={btnIndigoCls}>Add Webhook</button>
                             </form>
-                            <div className="flex gap-1.5 border-t border-slate-200 pt-2">
-                                <input value={dispatchEvent} onChange={(e) => setDispatchEvent(e.target.value)} placeholder="voucher.posted" className={inputCls} />
+                            <div className="flex items-end gap-2 border-t border-slate-100 pt-3">
+                                <ErpField label="Test Event Name" className="flex-1">
+                                    <input value={dispatchEvent} onChange={(e) => setDispatchEvent(e.target.value)} placeholder="voucher.posted" className={inputCls} />
+                                </ErpField>
                                 <button
                                     type="button"
                                     onClick={() => router.post('/enterprise/webhooks/dispatch', { event_name: dispatchEvent }, { preserveScroll: true })}
@@ -610,16 +617,18 @@ export function ProEnterprisePanel({
                             </div>
                         </div>
 
-                        <div className={`${cardCls} space-y-2`}>
-                            <h2 className="text-sm font-bold text-slate-900">Tally XML & Parties CSV Migration</h2>
+                        <div className={`${cardCls} space-y-3`}>
+                            <h2 className="text-sm font-bold text-slate-900">Tally XML &amp; Parties CSV Migration</h2>
                             <form
                                 onSubmit={(e) => {
                                     e.preventDefault();
                                     router.post('/enterprise/imports/tally-xml', { company_id: companyId, branch_id: branchId, financial_year_id: fyId, xml_content: tallyXmlText }, { preserveScroll: true, onSuccess: () => setTallyXmlText('') });
                                 }}
-                                className="space-y-1.5"
+                                className="space-y-2"
                             >
-                                <textarea rows={2} required placeholder="Paste Tally XML (<ENVELOPE>...)" value={tallyXmlText} onChange={(e) => setTallyXmlText(e.target.value)} className={`${inputCls} font-mono`} />
+                                <ErpField label="Tally Export XML" hint="Export Day Book or Masters XML from Tally and paste here">
+                                    <textarea rows={2} required placeholder="<ENVELOPE>...</ENVELOPE>" value={tallyXmlText} onChange={(e) => setTallyXmlText(e.target.value)} className={`${inputCls} font-mono`} />
+                                </ErpField>
                                 <button type="submit" className={`${btnDarkCls} w-full`}>Import Tally XML</button>
                             </form>
                             <form
@@ -627,16 +636,18 @@ export function ProEnterprisePanel({
                                     e.preventDefault();
                                     router.post('/enterprise/imports/parties-csv', { company_id: companyId, csv_content: partiesCsvText }, { preserveScroll: true, onSuccess: () => setPartiesCsvText('') });
                                 }}
-                                className="space-y-1.5 border-t border-slate-200 pt-2"
+                                className="space-y-2 border-t border-slate-100 pt-3"
                             >
-                                <textarea rows={2} required placeholder="Code,Name,Type,GSTIN,Limit,Days" value={partiesCsvText} onChange={(e) => setPartiesCsvText(e.target.value)} className={`${inputCls} font-mono`} />
+                                <ErpField label="Parties Bulk CSV" hint="Header columns: Code,Name,Type,GSTIN,Limit,Days">
+                                    <textarea rows={2} required placeholder="CUST-01,Acme Ltd,CUSTOMER,27AAACS...,50000,30" value={partiesCsvText} onChange={(e) => setPartiesCsvText(e.target.value)} className={`${inputCls} font-mono`} />
+                                </ErpField>
                                 <button type="submit" className={`${btnEmeraldCls} w-full`}>Import Parties CSV</button>
                             </form>
                         </div>
                     </div>
 
                     <div className={cardCls}>
-                        <h2 className="text-sm font-bold text-slate-900">DPDP Act PII Pseudonymization (Preserves 8-Year Ledger & Hash Chain)</h2>
+                        <h2 className="text-sm font-bold text-slate-900">DPDP Act PII Pseudonymization (Preserves 8-Year Ledger &amp; Hash Chain)</h2>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
@@ -647,15 +658,21 @@ export function ProEnterprisePanel({
                                     reason: dpdpForm.reason,
                                 });
                             }}
-                            className="mt-3 grid gap-2 sm:grid-cols-4"
+                            className="mt-3 grid gap-2.5 sm:grid-cols-4 items-end"
                         >
-                            <select value={dpdpForm.subject_type} onChange={(e) => setDpdpForm((p) => ({ ...p, subject_type: e.target.value }))} className={selectCls}>
-                                <option value="PARTY">Party</option>
-                                <option value="EMPLOYEE">Employee</option>
-                                <option value="USER">User</option>
-                            </select>
-                            <input type="number" required placeholder="Subject ID" value={dpdpForm.subject_id} onChange={(e) => setDpdpForm((p) => ({ ...p, subject_id: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Erasure Request Reason" value={dpdpForm.reason} onChange={(e) => setDpdpForm((p) => ({ ...p, reason: e.target.value }))} className={inputCls} />
+                            <ErpField label="Subject Type">
+                                <select value={dpdpForm.subject_type} onChange={(e) => setDpdpForm((p) => ({ ...p, subject_type: e.target.value }))} className={selectCls}>
+                                    <option value="PARTY">Party</option>
+                                    <option value="EMPLOYEE">Employee</option>
+                                    <option value="USER">User</option>
+                                </select>
+                            </ErpField>
+                            <ErpField label="Subject Record ID" required>
+                                <input type="number" required placeholder="ID e.g. 12" value={dpdpForm.subject_id} onChange={(e) => setDpdpForm((p) => ({ ...p, subject_id: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Compliance Reason" required>
+                                <input required placeholder="Erasure Request #..." value={dpdpForm.reason} onChange={(e) => setDpdpForm((p) => ({ ...p, reason: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnRoseCls}>Pseudonymize PII</button>
                         </form>
                     </div>

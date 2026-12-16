@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { router } from '@inertiajs/react';
+import { Play, Plus } from 'lucide-react';
 import { fmtINR } from '../../lib/format';
-import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { ErpBadge, ErpCollapsibleForm, ErpEmptyRow, ErpField, ErpSectionToolbar } from './ErpUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 export function ProManufacturingPanel({
@@ -27,6 +29,8 @@ export function ProManufacturingPanel({
 }) {
     const defaultDate = todayOrFyStart(fyStart);
     const [tab, setTab] = useState<'boms' | 'jobwork' | 'mrp'>('boms');
+    const [bomSearch, setBomSearch] = useState('');
+    const [activeDrawer, setActiveDrawer] = useState<'none' | 'bom' | 'produce'>('none');
 
     const [bomForm, setBomForm] = useState({
         finished_item_id: String(items[0]?.id ?? ''),
@@ -78,23 +82,29 @@ export function ProManufacturingPanel({
         qty: '25',
     });
 
+    const filteredBoms = useMemo(() => {
+        const q = bomSearch.trim().toLowerCase();
+        if (!q) return boms;
+        return boms.filter((b) => `${b.code} ${b.name} ${b.finished_item?.name ?? ''}`.toLowerCase().includes(q));
+    }, [boms, bomSearch]);
+
     return (
         <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
                 <div className={cardCls}>
-                    <div className="text-slate-500">Bills of Material (BOMs)</div>
+                    <div className="font-medium text-slate-500">Bills of Material (BOMs)</div>
                     <div className="mt-1 text-xl font-extrabold text-emerald-700">{boms.length}</div>
                 </div>
                 <div className={cardCls}>
-                    <div className="text-slate-500">Job Work Challans</div>
+                    <div className="font-medium text-slate-500">Job Work Challans</div>
                     <div className="mt-1 text-xl font-extrabold text-indigo-700">{jobWorkOrders.length}</div>
                 </div>
                 <div className={cardCls}>
-                    <div className="text-slate-500">Work Centres</div>
+                    <div className="font-medium text-slate-500">Work Centres</div>
                     <div className="mt-1 text-xl font-extrabold text-slate-900">{workCentres.length}</div>
                 </div>
                 <div className={cardCls}>
-                    <div className="text-slate-500">MRP Runs</div>
+                    <div className="font-medium text-slate-500">MRP Runs</div>
                     <div className="mt-1 text-xl font-extrabold text-amber-700">{mrpRuns.length}</div>
                 </div>
             </div>
@@ -111,33 +121,91 @@ export function ProManufacturingPanel({
 
             {tab === 'boms' && (
                 <div className="space-y-4">
-                    <div className="grid gap-4 lg:grid-cols-2">
+                    <ErpSectionToolbar
+                        title="Bills of Material & Production"
+                        subtitle="Define product recipes and execute stock-consuming production runs"
+                        count={filteredBoms.length}
+                        search={bomSearch}
+                        onSearchChange={setBomSearch}
+                        searchPlaceholder="Search BOM code, product..."
+                        actions={
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveDrawer((d) => (d === 'bom' ? 'none' : 'bom'))}
+                                    className={activeDrawer === 'bom' ? btnOutlineCls : btnEmeraldCls}
+                                >
+                                    <Plus className="h-3.5 w-3.5" /> {activeDrawer === 'bom' ? 'Hide BOM Form' : 'New BOM'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveDrawer((d) => (d === 'produce' ? 'none' : 'produce'))}
+                                    className={activeDrawer === 'produce' ? btnOutlineCls : btnDarkCls}
+                                >
+                                    <Play className="h-3.5 w-3.5" /> {activeDrawer === 'produce' ? 'Hide Run Form' : 'Execute Batch'}
+                                </button>
+                            </>
+                        }
+                    />
+
+                    {activeDrawer === 'bom' && (
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                router.post('/manufacturing/boms', { company_id: companyId, ...bomForm }, { preserveScroll: true });
+                                router.post('/manufacturing/boms', { company_id: companyId, ...bomForm }, {
+                                    preserveScroll: true,
+                                    onSuccess: () => setActiveDrawer('none'),
+                                });
                             }}
-                            className={`${cardCls} space-y-2.5`}
+                            className={`${cardCls} space-y-4`}
                         >
-                            <h2 className="text-sm font-bold text-slate-900">Define Bill of Material (BOM)</h2>
-                            <div className="grid grid-cols-2 gap-2">
-                                <input required placeholder="BOM Code" value={bomForm.code} onChange={(e) => setBomForm((p) => ({ ...p, code: e.target.value }))} className={inputCls} />
-                                <input required placeholder="BOM Name" value={bomForm.name} onChange={(e) => setBomForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                                <select value={bomForm.finished_item_id} onChange={(e) => setBomForm((p) => ({ ...p, finished_item_id: e.target.value }))} className={selectCls}>
-                                    <option value="">Finished Product...</option>
-                                    {items.map((it) => <option key={it.id} value={it.id}>FG: {it.sku} · {it.name}</option>)}
-                                </select>
-                                <input required placeholder="Output Qty" value={bomForm.output_qty} onChange={(e) => setBomForm((p) => ({ ...p, output_qty: e.target.value }))} className={inputCls} />
-                                <select value={bomForm.component_item_id} onChange={(e) => setBomForm((p) => ({ ...p, component_item_id: e.target.value }))} className={selectCls}>
-                                    <option value="">Raw Material...</option>
-                                    {items.map((it) => <option key={it.id} value={it.id}>RM: {it.sku} · {it.name}</option>)}
-                                </select>
-                                <input required placeholder="Component Qty" value={bomForm.component_qty} onChange={(e) => setBomForm((p) => ({ ...p, component_qty: e.target.value }))} className={inputCls} />
-                                <input placeholder="Overhead ₹" value={bomForm.overhead_cost} onChange={(e) => setBomForm((p) => ({ ...p, overhead_cost: e.target.value }))} className={inputCls} />
-                                <button type="submit" disabled={items.length < 2} className={`${btnEmeraldCls} disabled:opacity-40`}>Save BOM</button>
+                            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                                <div>
+                                    <h3 className="text-sm font-bold text-slate-900">Define Bill of Material (BOM)</h3>
+                                    <p className="text-xs text-slate-500">Map finished goods output to required raw material quantity</p>
+                                </div>
                             </div>
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <ErpField label="BOM Code" required>
+                                    <input required placeholder="e.g. BOM-01" value={bomForm.code} onChange={(e) => setBomForm((p) => ({ ...p, code: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="BOM Name" required>
+                                    <input required placeholder="e.g. Standard Assembly" value={bomForm.name} onChange={(e) => setBomForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Finished Product (FG)" required>
+                                    <select value={bomForm.finished_item_id} onChange={(e) => setBomForm((p) => ({ ...p, finished_item_id: e.target.value }))} className={selectCls}>
+                                        <option value="">Select finished item...</option>
+                                        {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Output Qty" required>
+                                    <input type="number" step="0.01" required placeholder="1" value={bomForm.output_qty} onChange={(e) => setBomForm((p) => ({ ...p, output_qty: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Raw Material (Component)" required>
+                                    <select value={bomForm.component_item_id} onChange={(e) => setBomForm((p) => ({ ...p, component_item_id: e.target.value }))} className={selectCls}>
+                                        <option value="">Select raw material...</option>
+                                        {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Component Qty Needed" required>
+                                    <input type="number" step="0.01" required placeholder="2" value={bomForm.component_qty} onChange={(e) => setBomForm((p) => ({ ...p, component_qty: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Overhead Cost (₹)">
+                                    <input type="number" step="0.01" placeholder="0" value={bomForm.overhead_cost} onChange={(e) => setBomForm((p) => ({ ...p, overhead_cost: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <div className="flex items-end">
+                                    <button type="submit" disabled={items.length < 2} className={`${btnEmeraldCls} w-full`}>
+                                        Save BOM Recipe
+                                    </button>
+                                </div>
+                            </div>
+                            {items.length < 2 && (
+                                <p className="text-[11px] text-amber-700">Add at least 2 inventory items (Finished Goods + Raw Material) before saving a BOM.</p>
+                            )}
                         </form>
+                    )}
 
+                    {activeDrawer === 'produce' && (
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
@@ -149,39 +217,73 @@ export function ProManufacturingPanel({
                                     finished_godown_id: Number(prodForm.finished_godown_id || godowns[0]?.id),
                                     batches_multiplier: prodForm.batches_multiplier,
                                     production_date: prodForm.production_date,
-                                }, { preserveScroll: true });
+                                }, { preserveScroll: true, onSuccess: () => setActiveDrawer('none') });
                             }}
-                            className={`${cardCls} space-y-2.5`}
+                            className={`${cardCls} space-y-4`}
                         >
-                            <h2 className="text-sm font-bold text-slate-900">Execute Production Batch Run</h2>
-                            <div className="grid grid-cols-2 gap-2">
-                                <select value={prodForm.bom_id || String(boms[0]?.id ?? '')} onChange={(e) => setProdForm((p) => ({ ...p, bom_id: e.target.value }))} className={`${selectCls} col-span-2`}>
-                                    {boms.length === 0 && <option value="">Create a BOM first</option>}
-                                    {boms.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
-                                </select>
-                                <select value={prodForm.raw_godown_id} onChange={(e) => setProdForm((p) => ({ ...p, raw_godown_id: e.target.value }))} className={selectCls}>
-                                    {godowns.map((g) => <option key={g.id} value={g.id}>RM From: {g.name}</option>)}
-                                </select>
-                                <select value={prodForm.finished_godown_id} onChange={(e) => setProdForm((p) => ({ ...p, finished_godown_id: e.target.value }))} className={selectCls}>
-                                    {godowns.map((g) => <option key={g.id} value={g.id}>FG To: {g.name}</option>)}
-                                </select>
-                                <input required placeholder="Batches Multiplier" value={prodForm.batches_multiplier} onChange={(e) => setProdForm((p) => ({ ...p, batches_multiplier: e.target.value }))} className={inputCls} />
-                                <input type="date" required value={prodForm.production_date} onChange={(e) => setProdForm((p) => ({ ...p, production_date: e.target.value }))} className={inputCls} />
+                            <div className="border-b border-slate-100 pb-3">
+                                <h3 className="text-sm font-bold text-slate-900">Execute Production Batch Run</h3>
+                                <p className="text-xs text-slate-500">Consumes raw material stock and posts finished goods inward valuation</p>
                             </div>
-                            <button type="submit" disabled={boms.length === 0 || godowns.length === 0} className={`${btnDarkCls} w-full disabled:opacity-40`}>Post Production & Stock Consumption</button>
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                                <ErpField label="Select BOM" required className="lg:col-span-2">
+                                    <select value={prodForm.bom_id || String(boms[0]?.id ?? '')} onChange={(e) => setProdForm((p) => ({ ...p, bom_id: e.target.value }))} className={selectCls}>
+                                        {boms.length === 0 && <option value="">Create a BOM first</option>}
+                                        {boms.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Raw Material Godown" required>
+                                    <select value={prodForm.raw_godown_id} onChange={(e) => setProdForm((p) => ({ ...p, raw_godown_id: e.target.value }))} className={selectCls}>
+                                        {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Finished Goods Godown" required>
+                                    <select value={prodForm.finished_godown_id} onChange={(e) => setProdForm((p) => ({ ...p, finished_godown_id: e.target.value }))} className={selectCls}>
+                                        {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Batches Multiplier" required>
+                                    <input type="number" step="0.01" required placeholder="1" value={prodForm.batches_multiplier} onChange={(e) => setProdForm((p) => ({ ...p, batches_multiplier: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Production Date" required>
+                                    <input type="date" required value={prodForm.production_date} onChange={(e) => setProdForm((p) => ({ ...p, production_date: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <div className="flex items-end lg:col-span-4">
+                                    <button type="submit" disabled={boms.length === 0 || godowns.length === 0} className={btnDarkCls}>
+                                        Post Production &amp; Stock Consumption
+                                    </button>
+                                </div>
+                            </div>
                         </form>
-                    </div>
+                    )}
 
                     <div className={cardCls}>
-                        <h3 className="mb-2 text-sm font-bold text-slate-900">Active BOMs ({boms.length})</h3>
-                        <div className="divide-y divide-slate-100 text-xs">
-                            {boms.length === 0 && <p className="py-4 text-center text-slate-500">No BOMs defined yet.</p>}
-                            {boms.map((b) => (
-                                <div key={b.id} className="flex justify-between py-2">
-                                    <span><strong className="font-mono">{b.code}</strong> · {b.name} → {b.finished_item?.name ?? `Item #${b.finished_item_id}`}</span>
-                                    <span className="font-mono text-slate-600">Out: {Number(b.output_qty)} · Components: {b.components?.length ?? 0}</span>
-                                </div>
-                            ))}
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <th className="py-2 pr-3">BOM Code</th>
+                                        <th className="py-2 pr-3">Name</th>
+                                        <th className="py-2 pr-3">Finished Product</th>
+                                        <th className="py-2 pr-3 text-right">Output Qty</th>
+                                        <th className="py-2 text-right">Components</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredBoms.map((b) => (
+                                        <tr key={b.id} className="hover:bg-slate-50/70">
+                                            <td className="py-2.5 pr-3 font-mono font-bold text-slate-900">{b.code}</td>
+                                            <td className="py-2.5 pr-3 font-medium text-slate-800">{b.name}</td>
+                                            <td className="py-2.5 pr-3 text-slate-600">{b.finished_item?.name ?? `Item #${b.finished_item_id}`}</td>
+                                            <td className="py-2.5 pr-3 text-right font-mono">{Number(b.output_qty)}</td>
+                                            <td className="py-2.5 text-right"><ErpBadge tone="indigo">{b.components?.length ?? 0} RM</ErpBadge></td>
+                                        </tr>
+                                    ))}
+                                    {filteredBoms.length === 0 && (
+                                        <ErpEmptyRow colSpan={5} message="No BOMs defined yet. Click 'New BOM' above to create one." />
+                                    )}
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
@@ -189,60 +291,105 @@ export function ProManufacturingPanel({
 
             {tab === 'jobwork' && (
                 <div className="space-y-4">
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            router.post('/manufacturing/job-work/issue', { company_id: companyId, ...jwIssue }, { preserveScroll: true });
-                        }}
-                        className={`${cardCls} space-y-2.5`}
+                    <ErpCollapsibleForm
+                        title="Issue Raw Material for Job Work"
+                        subtitle="Generate GST Section 143 subcontracting challan"
+                        buttonLabel="Issue Job Work Challan"
+                        badge="Sec 143 GST"
                     >
-                        <h2 className="text-sm font-bold text-slate-900">Issue Raw Material for Job Work (Sec 143 GST Challan)</h2>
-                        <div className="grid gap-2 sm:grid-cols-3">
-                            <select value={jwIssue.party_id} onChange={(e) => setJwIssue((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
-                                {parties.map((pt) => <option key={pt.id} value={pt.id}>Job Worker: {pt.name}</option>)}
-                            </select>
-                            <select value={jwIssue.godown_id} onChange={(e) => setJwIssue((p) => ({ ...p, godown_id: e.target.value }))} className={selectCls}>
-                                {godowns.map((g) => <option key={g.id} value={g.id}>Godown: {g.name}</option>)}
-                            </select>
-                            <input required placeholder="Challan No" value={jwIssue.challan_no} onChange={(e) => setJwIssue((p) => ({ ...p, challan_no: e.target.value }))} className={inputCls} />
-                            <select value={jwIssue.material_item_id} onChange={(e) => setJwIssue((p) => ({ ...p, material_item_id: e.target.value }))} className={selectCls}>
-                                {items.map((it) => <option key={it.id} value={it.id}>Issue RM: {it.sku} · {it.name}</option>)}
-                            </select>
-                            <input required placeholder="RM Issue Qty" value={jwIssue.material_qty} onChange={(e) => setJwIssue((p) => ({ ...p, material_qty: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={jwIssue.challan_date} onChange={(e) => setJwIssue((p) => ({ ...p, challan_date: e.target.value }))} className={inputCls} />
-                            <select value={jwIssue.finished_item_id} onChange={(e) => setJwIssue((p) => ({ ...p, finished_item_id: e.target.value }))} className={selectCls}>
-                                {items.map((it) => <option key={it.id} value={it.id}>Expected FG: {it.sku} · {it.name}</option>)}
-                            </select>
-                            <input required placeholder="Expected FG Qty" value={jwIssue.expected_finished_qty} onChange={(e) => setJwIssue((p) => ({ ...p, expected_finished_qty: e.target.value }))} className={inputCls} />
-                            <button type="submit" disabled={parties.length === 0 || godowns.length === 0 || items.length === 0} className={`${btnAmberCls} disabled:opacity-40`}>Issue Job Work</button>
-                        </div>
-                    </form>
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post('/manufacturing/job-work/issue', { company_id: companyId, ...jwIssue }, { preserveScroll: true });
+                            }}
+                            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                        >
+                            <ErpField label="Job Worker Party" required>
+                                <select value={jwIssue.party_id} onChange={(e) => setJwIssue((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                    {parties.map((pt) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Source Godown" required>
+                                <select value={jwIssue.godown_id} onChange={(e) => setJwIssue((p) => ({ ...p, godown_id: e.target.value }))} className={selectCls}>
+                                    {godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Challan No" required>
+                                <input required placeholder="JW-001" value={jwIssue.challan_no} onChange={(e) => setJwIssue((p) => ({ ...p, challan_no: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Challan Date" required>
+                                <input type="date" required value={jwIssue.challan_date} onChange={(e) => setJwIssue((p) => ({ ...p, challan_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Issued Raw Material" required>
+                                <select value={jwIssue.material_item_id} onChange={(e) => setJwIssue((p) => ({ ...p, material_item_id: e.target.value }))} className={selectCls}>
+                                    {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Issued RM Qty" required>
+                                <input type="number" step="0.01" required value={jwIssue.material_qty} onChange={(e) => setJwIssue((p) => ({ ...p, material_qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Expected Finished Item" required>
+                                <select value={jwIssue.finished_item_id} onChange={(e) => setJwIssue((p) => ({ ...p, finished_item_id: e.target.value }))} className={selectCls}>
+                                    {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Expected FG Qty" required>
+                                <input type="number" step="0.01" required value={jwIssue.expected_finished_qty} onChange={(e) => setJwIssue((p) => ({ ...p, expected_finished_qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
+                                <button type="submit" disabled={parties.length === 0 || godowns.length === 0 || items.length === 0} className={btnAmberCls}>
+                                    Issue Job Work Challan
+                                </button>
+                            </div>
+                        </form>
+                    </ErpCollapsibleForm>
 
                     <div className={cardCls}>
-                        <h3 className="mb-2 text-sm font-bold text-slate-900">Job Work Orders ({jobWorkOrders.length})</h3>
-                        <div className="divide-y divide-slate-100 text-xs">
-                            {jobWorkOrders.length === 0 && <p className="py-4 text-center text-slate-500">No job work orders yet.</p>}
-                            {jobWorkOrders.map((jw) => (
-                                <div key={jw.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                                    <div>
-                                        <span className="font-mono font-bold">{jw.challan_no}</span> · Date: {jw.challan_date} · Status: <strong>{jw.status}</strong>
-                                        <div className="text-slate-500">Expected FG: {Number(jw.expected_finished_qty)} · Received: {Number(jw.received_finished_qty ?? 0)}</div>
-                                    </div>
-                                    {jw.status !== 'CLOSED' && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const rem = Math.max(0, Number(jw.expected_finished_qty) - Number(jw.received_finished_qty ?? 0));
-                                                setJwReceive({ id: jw.id, challan_no: jw.challan_no, remaining: String(rem || jw.expected_finished_qty) });
-                                                setJwReceiveForm((p) => ({ ...p, received_finished_qty: String(rem || jw.expected_finished_qty) }));
-                                            }}
-                                            className="rounded bg-emerald-100 px-2.5 py-1 font-bold text-emerald-800 cursor-pointer"
-                                        >
-                                            Receive FG
-                                        </button>
+                        <h3 className="mb-3 text-sm font-bold text-slate-900">Job Work Orders ({jobWorkOrders.length})</h3>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <th className="py-2 pr-3">Challan #</th>
+                                        <th className="py-2 pr-3">Date</th>
+                                        <th className="py-2 pr-3">Status</th>
+                                        <th className="py-2 pr-3 text-right">Expected FG</th>
+                                        <th className="py-2 pr-3 text-right">Received FG</th>
+                                        <th className="py-2 text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {jobWorkOrders.map((jw) => (
+                                        <tr key={jw.id} className="hover:bg-slate-50/70">
+                                            <td className="py-2.5 pr-3 font-mono font-bold text-slate-900">{jw.challan_no}</td>
+                                            <td className="py-2.5 pr-3 text-slate-600">{jw.challan_date}</td>
+                                            <td className="py-2.5 pr-3">
+                                                <ErpBadge tone={jw.status === 'CLOSED' ? 'emerald' : 'amber'}>{jw.status}</ErpBadge>
+                                            </td>
+                                            <td className="py-2.5 pr-3 text-right font-mono">{Number(jw.expected_finished_qty)}</td>
+                                            <td className="py-2.5 pr-3 text-right font-mono">{Number(jw.received_finished_qty ?? 0)}</td>
+                                            <td className="py-2.5 text-right">
+                                                {jw.status !== 'CLOSED' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const rem = Math.max(0, Number(jw.expected_finished_qty) - Number(jw.received_finished_qty ?? 0));
+                                                            setJwReceive({ id: jw.id, challan_no: jw.challan_no, remaining: String(rem || jw.expected_finished_qty) });
+                                                            setJwReceiveForm((p) => ({ ...p, received_finished_qty: String(rem || jw.expected_finished_qty) }));
+                                                        }}
+                                                        className="rounded-md bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-200 cursor-pointer"
+                                                    >
+                                                        Receive FG
+                                                    </button>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                    {jobWorkOrders.length === 0 && (
+                                        <ErpEmptyRow colSpan={6} message="No job work orders issued yet." />
                                     )}
-                                </div>
-                            ))}
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
@@ -250,53 +397,75 @@ export function ProManufacturingPanel({
 
             {tab === 'mrp' && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">Manufacturing Work Centres ({workCentres.length})</h2>
+                    <div className={`${cardCls} space-y-4`}>
+                        <div className="border-b border-slate-100 pb-2.5">
+                            <h2 className="text-sm font-bold text-slate-900">Manufacturing Work Centres ({workCentres.length})</h2>
+                            <p className="text-xs text-slate-500">Track hourly machine/line routing rates & capacity</p>
+                        </div>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/pro/erp/work-centres', { company_id: companyId, ...wcForm }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-2 gap-2"
+                            className="grid grid-cols-2 gap-3"
                         >
-                            <input required placeholder="Code (WC-01)" value={wcForm.code} onChange={(e) => setWcForm((p) => ({ ...p, code: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Work Centre Name" value={wcForm.name} onChange={(e) => setWcForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                            <input placeholder="Hourly Cost ₹" value={wcForm.hourly_cost} onChange={(e) => setWcForm((p) => ({ ...p, hourly_cost: e.target.value }))} className={inputCls} />
-                            <input placeholder="Daily Hours" value={wcForm.daily_capacity_hours} onChange={(e) => setWcForm((p) => ({ ...p, daily_capacity_hours: e.target.value }))} className={inputCls} />
+                            <ErpField label="Work Centre Code" required>
+                                <input required placeholder="WC-01" value={wcForm.code} onChange={(e) => setWcForm((p) => ({ ...p, code: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Work Centre Name" required>
+                                <input required placeholder="Assembly Line A" value={wcForm.name} onChange={(e) => setWcForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Hourly Rate (₹)">
+                                <input type="number" step="0.01" value={wcForm.hourly_cost} onChange={(e) => setWcForm((p) => ({ ...p, hourly_cost: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Daily Capacity (Hrs)">
+                                <input type="number" step="0.5" value={wcForm.daily_capacity_hours} onChange={(e) => setWcForm((p) => ({ ...p, daily_capacity_hours: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={`${btnIndigoCls} col-span-2`}>+ Add Work Centre</button>
                         </form>
                         <div className="divide-y divide-slate-100 text-xs">
                             {workCentres.map((wc) => (
-                                <div key={wc.id} className="flex justify-between py-1.5">
-                                    <span className="font-semibold">{wc.code} · {wc.name}</span>
+                                <div key={wc.id} className="flex justify-between py-2">
+                                    <span className="font-semibold text-slate-800"><span className="font-mono">{wc.code}</span> · {wc.name}</span>
                                     <span className="font-mono text-slate-500">{fmtINR(wc.hourly_cost_minor ?? 0)}/hr ({wc.daily_capacity_hours ?? 8}h/d)</span>
                                 </div>
                             ))}
+                            {workCentres.length === 0 && <div className="py-4 text-center text-slate-400">No work centres configured yet.</div>}
                         </div>
                     </div>
 
-                    <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">MRP Demand Netting ({mrpRuns.length})</h2>
+                    <div className={`${cardCls} space-y-4`}>
+                        <div className="border-b border-slate-100 pb-2.5">
+                            <h2 className="text-sm font-bold text-slate-900">MRP Demand Netting ({mrpRuns.length})</h2>
+                            <p className="text-xs text-slate-500">Calculate component shortages against current stock</p>
+                        </div>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/pro/erp/mrp', mrpForm, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-3 gap-2"
+                            className="grid grid-cols-3 gap-3"
                         >
-                            <select value={mrpForm.item_id} onChange={(e) => setMrpForm((p) => ({ ...p, item_id: e.target.value }))} className={`${selectCls} col-span-2`}>
-                                {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
-                            </select>
-                            <input type="number" required placeholder="Demand" value={mrpForm.qty} onChange={(e) => setMrpForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
-                            <button type="submit" disabled={items.length === 0} className={`${btnDarkCls} col-span-3`}>Run MRP</button>
+                            <ErpField label="Target Product" required className="col-span-2">
+                                <select value={mrpForm.item_id} onChange={(e) => setMrpForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                    {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Demand Qty" required>
+                                <input type="number" required value={mrpForm.qty} onChange={(e) => setMrpForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <button type="submit" disabled={items.length === 0} className={`${btnDarkCls} col-span-3`}>Run MRP Shortage Check</button>
                         </form>
                         <div className="divide-y divide-slate-100 text-xs">
                             {mrpRuns.map((r) => (
-                                <div key={r.id} className="flex justify-between py-1.5">
-                                    <span className="font-mono font-bold">{r.run_no}</span>
-                                    <span>{r.run_date} · Shortages: {Array.isArray(r.net_requirements_json) ? r.net_requirements_json.length : 0}</span>
+                                <div key={r.id} className="flex justify-between py-2">
+                                    <span className="font-mono font-bold text-slate-900">{r.run_no}</span>
+                                    <span className="text-slate-600">
+                                        {r.run_date} · Shortages: <strong>{Array.isArray(r.net_requirements_json) ? r.net_requirements_json.length : 0}</strong>
+                                    </span>
                                 </div>
                             ))}
+                            {mrpRuns.length === 0 && <div className="py-4 text-center text-slate-400">No MRP runs executed yet.</div>}
                         </div>
                     </div>
                 </div>
@@ -312,14 +481,20 @@ export function ProManufacturingPanel({
                                 onSuccess: () => setJwReceive(null),
                             });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">Receive Finished Goods · {jwReceive.challan_no}</h3>
-                        <input required placeholder="Received Qty" value={jwReceiveForm.received_finished_qty} onChange={(e) => setJwReceiveForm((p) => ({ ...p, received_finished_qty: e.target.value }))} className={inputCls} />
-                        <input type="date" required value={jwReceiveForm.receipt_date} onChange={(e) => setJwReceiveForm((p) => ({ ...p, receipt_date: e.target.value }))} className={inputCls} />
-                        <input placeholder="Labor Charge ₹" value={jwReceiveForm.labor_charge} onChange={(e) => setJwReceiveForm((p) => ({ ...p, labor_charge: e.target.value }))} className={inputCls} />
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setJwReceive(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <h3 className="text-sm font-bold text-slate-900">Receive Finished Goods · {jwReceive.challan_no}</h3>
+                        <ErpField label="Received Qty" required>
+                            <input type="number" step="0.01" required value={jwReceiveForm.received_finished_qty} onChange={(e) => setJwReceiveForm((p) => ({ ...p, received_finished_qty: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Receipt Date" required>
+                            <input type="date" required value={jwReceiveForm.receipt_date} onChange={(e) => setJwReceiveForm((p) => ({ ...p, receipt_date: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Labor Charge (₹)">
+                            <input type="number" step="0.01" value={jwReceiveForm.labor_charge} onChange={(e) => setJwReceiveForm((p) => ({ ...p, labor_charge: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setJwReceive(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" className={btnEmeraldCls}>Post Receipt</button>
                         </div>
                     </form>

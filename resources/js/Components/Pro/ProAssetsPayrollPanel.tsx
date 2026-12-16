@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
-import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { ErpCollapsibleForm, ErpField } from './ErpUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 export function ProAssetsPayrollPanel({
@@ -159,57 +160,74 @@ export function ProAssetsPayrollPanel({
 
                 {assetTab === 'register' && (
                     <div className="space-y-4">
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                router.post(
-                                    '/fixed-assets',
-                                    {
-                                        company_id: companyId,
-                                        branch_id: branchId,
-                                        financial_year_id: fyId,
-                                        ...assetForm,
-                                        category_id: Number(assetForm.category_id || categories[0]?.id),
-                                        credit_account_id: Number(assetForm.credit_account_id || accounts[0]?.id),
-                                    },
-                                    { preserveScroll: true, onSuccess: () => setAssetForm((p) => ({ ...p, asset_code: '', name: '', gross_cost: '' })) }
-                                );
-                            }}
-                            className={`${cardCls} space-y-2.5`}
+                        <ErpCollapsibleForm
+                            title="Register & Capitalize Fixed Asset"
+                            subtitle="Capitalize asset with book WDV/SLM & IT Act depreciation block"
+                            buttonLabel="Add Fixed Asset"
                         >
-                            <div className="flex items-center justify-between">
-                                <h2 className="text-sm font-bold text-slate-900">Register & Capitalize Fixed Asset</h2>
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post(
+                                        '/fixed-assets',
+                                        {
+                                            company_id: companyId,
+                                            branch_id: branchId,
+                                            financial_year_id: fyId,
+                                            ...assetForm,
+                                            category_id: Number(assetForm.category_id || categories[0]?.id),
+                                            credit_account_id: Number(assetForm.credit_account_id || accounts[0]?.id),
+                                        },
+                                        { preserveScroll: true, onSuccess: () => setAssetForm((p) => ({ ...p, asset_code: '', name: '', gross_cost: '' })) }
+                                    );
+                                }}
+                                className="space-y-3"
+                            >
                                 {categories.length === 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => router.post('/fixed-assets/seed-categories', { company_id: companyId }, { preserveScroll: true })}
-                                        className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-700 cursor-pointer"
-                                    >
-                                        Seed Standard Categories
-                                    </button>
+                                    <div className="flex justify-end">
+                                        <button
+                                            type="button"
+                                            onClick={() => router.post('/fixed-assets/seed-categories', { company_id: companyId }, { preserveScroll: true })}
+                                            className={btnOutlineCls}
+                                        >
+                                            Seed Standard Categories
+                                        </button>
+                                    </div>
                                 )}
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                                <select required value={assetForm.category_id || String(categories[0]?.id ?? '')} onChange={(e) => setAssetForm((p) => ({ ...p, category_id: e.target.value }))} className={selectCls}>
-                                    {categories.length === 0 && <option value="">Seed categories first</option>}
-                                    {categories.map((c: any) => (
-                                        <option key={c.id} value={c.id}>{c.name} ({c.default_book_method})</option>
-                                    ))}
-                                </select>
-                                <input required placeholder="Asset Code (FA-002)" value={assetForm.asset_code} onChange={(e) => setAssetForm((p) => ({ ...p, asset_code: e.target.value }))} className={inputCls} />
-                                <input required placeholder="Asset Description" value={assetForm.name} onChange={(e) => setAssetForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
-                                <input required placeholder="Gross Cost ₹" value={assetForm.gross_cost} onChange={(e) => setAssetForm((p) => ({ ...p, gross_cost: e.target.value }))} className={inputCls} />
-                                <input type="date" required value={assetForm.put_to_use_date} onChange={(e) => setAssetForm((p) => ({ ...p, put_to_use_date: e.target.value, purchase_date: e.target.value }))} className={inputCls} />
-                                <select value={assetForm.credit_account_id} onChange={(e) => setAssetForm((p) => ({ ...p, credit_account_id: e.target.value }))} className={selectCls}>
-                                    {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => (
-                                        <option key={a.id} value={a.id}>Paid/Credited: {a.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <button type="submit" disabled={categories.length === 0} className={`${btnEmeraldCls} disabled:opacity-40`}>
-                                Capitalize Fixed Asset
-                            </button>
-                        </form>
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                    <ErpField label="Asset Category" required>
+                                        <select required value={assetForm.category_id || String(categories[0]?.id ?? '')} onChange={(e) => setAssetForm((p) => ({ ...p, category_id: e.target.value }))} className={selectCls}>
+                                            {categories.length === 0 && <option value="">Seed categories first</option>}
+                                            {categories.map((c: any) => (
+                                                <option key={c.id} value={c.id}>{c.name} ({c.default_book_method})</option>
+                                            ))}
+                                        </select>
+                                    </ErpField>
+                                    <ErpField label="Asset Code" required>
+                                        <input required placeholder="FA-002" value={assetForm.asset_code} onChange={(e) => setAssetForm((p) => ({ ...p, asset_code: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Asset Description" required>
+                                        <input required placeholder="CNC Milling Machine" value={assetForm.name} onChange={(e) => setAssetForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Gross Cost (₹)" required>
+                                        <input type="number" step="0.01" required placeholder="150000" value={assetForm.gross_cost} onChange={(e) => setAssetForm((p) => ({ ...p, gross_cost: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Put to Use Date" required>
+                                        <input type="date" required value={assetForm.put_to_use_date} onChange={(e) => setAssetForm((p) => ({ ...p, put_to_use_date: e.target.value, purchase_date: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Paid / Credited Ledger" required>
+                                        <select value={assetForm.credit_account_id} onChange={(e) => setAssetForm((p) => ({ ...p, credit_account_id: e.target.value }))} className={selectCls}>
+                                            {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => (
+                                                <option key={a.id} value={a.id}>{a.name}</option>
+                                            ))}
+                                        </select>
+                                    </ErpField>
+                                </div>
+                                <button type="submit" disabled={categories.length === 0} className={btnEmeraldCls}>
+                                    Capitalize Fixed Asset
+                                </button>
+                            </form>
+                        </ErpCollapsibleForm>
 
                         <div className={cardCls}>
                             <h2 className="mb-3 text-sm font-bold text-slate-900">Fixed Asset Register ({assets.length})</h2>
@@ -298,9 +316,13 @@ export function ProAssetsPayrollPanel({
                                 </button>
                             </div>
                         </div>
-                        <div className="grid max-w-md grid-cols-2 gap-2">
-                            <input type="date" value={depPeriod.period_start} onChange={(e) => setDepPeriod((p) => ({ ...p, period_start: e.target.value }))} className={inputCls} />
-                            <input type="date" value={depPeriod.period_end} onChange={(e) => setDepPeriod((p) => ({ ...p, period_end: e.target.value }))} className={inputCls} />
+                        <div className="grid max-w-md grid-cols-2 gap-3">
+                            <ErpField label="Period Start Date">
+                                <input type="date" value={depPeriod.period_start} onChange={(e) => setDepPeriod((p) => ({ ...p, period_start: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Period End Date">
+                                <input type="date" value={depPeriod.period_end} onChange={(e) => setDepPeriod((p) => ({ ...p, period_end: e.target.value }))} className={inputCls} />
+                            </ErpField>
                         </div>
                         <div className="divide-y divide-slate-100 text-xs">
                             {(itDepSchedule?.blocks ?? []).map((b: any) => (
@@ -516,18 +538,28 @@ export function ProAssetsPayrollPanel({
                                     onSuccess: () => setEmpForm((p) => ({ ...p, employee_code: '', full_name: '' })),
                                 });
                             }}
-                            className={`${cardCls} space-y-2`}
+                            className={`${cardCls} space-y-3`}
                         >
-                            <h2 className="text-sm font-bold text-slate-900">Onboard Employee & CTC</h2>
-                            <div className="grid grid-cols-2 gap-2">
-                                <input required placeholder="Emp Code (EMP-03)" value={empForm.employee_code} onChange={(e) => setEmpForm((p) => ({ ...p, employee_code: e.target.value }))} className={inputCls} />
-                                <input required placeholder="Full Name" value={empForm.full_name} onChange={(e) => setEmpForm((p) => ({ ...p, full_name: e.target.value }))} className={inputCls} />
-                                <input required placeholder="Monthly Basic ₹" value={empForm.basic_monthly} onChange={(e) => setEmpForm((p) => ({ ...p, basic_monthly: e.target.value }))} className={inputCls} />
-                                <input type="date" required value={empForm.date_of_joining} onChange={(e) => setEmpForm((p) => ({ ...p, date_of_joining: e.target.value }))} className={inputCls} />
-                                <select value={empForm.tax_regime} onChange={(e) => setEmpForm((p) => ({ ...p, tax_regime: e.target.value }))} className={selectCls}>
-                                    <option value="NEW">New Regime</option>
-                                    <option value="OLD">Old Regime</option>
-                                </select>
+                            <h2 className="text-sm font-bold text-slate-900">Onboard Employee &amp; CTC</h2>
+                            <div className="grid grid-cols-2 gap-2.5 items-end">
+                                <ErpField label="Employee Code" required>
+                                    <input required placeholder="EMP-03" value={empForm.employee_code} onChange={(e) => setEmpForm((p) => ({ ...p, employee_code: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Full Name" required>
+                                    <input required placeholder="Aarav Sharma" value={empForm.full_name} onChange={(e) => setEmpForm((p) => ({ ...p, full_name: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Monthly Basic (₹)" required>
+                                    <input type="number" step="0.01" required value={empForm.basic_monthly} onChange={(e) => setEmpForm((p) => ({ ...p, basic_monthly: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Date of Joining" required>
+                                    <input type="date" required value={empForm.date_of_joining} onChange={(e) => setEmpForm((p) => ({ ...p, date_of_joining: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="TDS Regime">
+                                    <select value={empForm.tax_regime} onChange={(e) => setEmpForm((p) => ({ ...p, tax_regime: e.target.value }))} className={selectCls}>
+                                        <option value="NEW">New Regime</option>
+                                        <option value="OLD">Old Regime</option>
+                                    </select>
+                                </ErpField>
                                 <button type="submit" className={btnEmeraldCls}>Add Employee</button>
                             </div>
                         </form>
@@ -544,17 +576,27 @@ export function ProAssetsPayrollPanel({
                                     special_allowance: structForm.special_allowance,
                                 }, { preserveScroll: true });
                             }}
-                            className={`${cardCls} space-y-2`}
+                            className={`${cardCls} space-y-3`}
                         >
                             <h2 className="text-sm font-bold text-slate-900">Revise Employee Salary Structure</h2>
-                            <div className="grid grid-cols-2 gap-2">
-                                <select value={structForm.employee_id || String(employees[0]?.id ?? '')} onChange={(e) => setStructForm((p) => ({ ...p, employee_id: e.target.value }))} className={`${selectCls} col-span-2`}>
-                                    {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>)}
-                                </select>
-                                <input type="date" required value={structForm.effective_from} onChange={(e) => setStructForm((p) => ({ ...p, effective_from: e.target.value }))} className={inputCls} />
-                                <input required placeholder="New Basic ₹" value={structForm.basic_monthly} onChange={(e) => setStructForm((p) => ({ ...p, basic_monthly: e.target.value }))} className={inputCls} />
-                                <input placeholder="HRA % (e.g. 40)" value={structForm.hra_pct} onChange={(e) => setStructForm((p) => ({ ...p, hra_pct: e.target.value }))} className={inputCls} />
-                                <input placeholder="Special Allowance ₹" value={structForm.special_allowance} onChange={(e) => setStructForm((p) => ({ ...p, special_allowance: e.target.value }))} className={inputCls} />
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <ErpField label="Employee" className="col-span-2">
+                                    <select value={structForm.employee_id || String(employees[0]?.id ?? '')} onChange={(e) => setStructForm((p) => ({ ...p, employee_id: e.target.value }))} className={selectCls}>
+                                        {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Effective Date" required>
+                                    <input type="date" required value={structForm.effective_from} onChange={(e) => setStructForm((p) => ({ ...p, effective_from: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="New Monthly Basic (₹)" required>
+                                    <input type="number" step="0.01" required value={structForm.basic_monthly} onChange={(e) => setStructForm((p) => ({ ...p, basic_monthly: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="HRA (%)">
+                                    <input type="number" step="0.5" placeholder="40" value={structForm.hra_pct} onChange={(e) => setStructForm((p) => ({ ...p, hra_pct: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Special Allowance (₹)">
+                                    <input type="number" step="0.01" value={structForm.special_allowance} onChange={(e) => setStructForm((p) => ({ ...p, special_allowance: e.target.value }))} className={inputCls} />
+                                </ErpField>
                             </div>
                             <button type="submit" disabled={employees.length === 0} className={`${btnIndigoCls} w-full`}>Update Salary Structure</button>
                         </form>
@@ -590,29 +632,43 @@ export function ProAssetsPayrollPanel({
                         className={`${cardCls} space-y-2`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Attendance, LOP & Overtime</h2>
-                        <div className="grid grid-cols-2 gap-2">
-                            <select required value={attForm.employee_id || String(employees[0]?.id ?? '')} onChange={(e) => setAttForm((p) => ({ ...p, employee_id: e.target.value }))} className={`${selectCls} col-span-2`}>
-                                {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>)}
-                            </select>
-                            <input required placeholder="YYYY-MM" value={attForm.pay_period} onChange={(e) => setAttForm((p) => ({ ...p, pay_period: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Days Worked" value={attForm.days_worked} onChange={(e) => setAttForm((p) => ({ ...p, days_worked: e.target.value }))} className={inputCls} />
-                            <input placeholder="LOP Days" value={attForm.lop_days} onChange={(e) => setAttForm((p) => ({ ...p, lop_days: e.target.value }))} className={inputCls} />
-                            <input placeholder="OT Hours" value={attForm.overtime_hours} onChange={(e) => setAttForm((p) => ({ ...p, overtime_hours: e.target.value }))} className={inputCls} />
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Employee" className="col-span-2" required>
+                                <select required value={attForm.employee_id || String(employees[0]?.id ?? '')} onChange={(e) => setAttForm((p) => ({ ...p, employee_id: e.target.value }))} className={selectCls}>
+                                    {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Pay Period (YYYY-MM)" required>
+                                <input required placeholder="2026-04" value={attForm.pay_period} onChange={(e) => setAttForm((p) => ({ ...p, pay_period: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Days Worked" required>
+                                <input type="number" step="0.5" required value={attForm.days_worked} onChange={(e) => setAttForm((p) => ({ ...p, days_worked: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="LOP Days">
+                                <input type="number" step="0.5" value={attForm.lop_days} onChange={(e) => setAttForm((p) => ({ ...p, lop_days: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Overtime Hours">
+                                <input type="number" step="0.5" value={attForm.overtime_hours} onChange={(e) => setAttForm((p) => ({ ...p, overtime_hours: e.target.value }))} className={inputCls} />
+                            </ErpField>
                         </div>
-                        <button type="submit" disabled={employees.length === 0} className={`${btnDarkCls} w-full disabled:opacity-40`}>Save Attendance</button>
+                        <button type="submit" disabled={employees.length === 0} className={`${btnDarkCls} w-full`}>Save Attendance</button>
                     </form>
 
                     <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">Run Monthly Payroll & Pay Salaries ({runs.length})</h2>
+                        <h2 className="text-sm font-bold text-slate-900">Run Monthly Payroll &amp; Pay Salaries ({runs.length})</h2>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 router.post('/payroll/runs', { company_id: companyId, financial_year_id: fyId, ...runForm }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-3 gap-1.5"
+                            className="grid grid-cols-3 gap-2 items-end"
                         >
-                            <input required placeholder="YYYY-MM" value={runForm.pay_period} onChange={(e) => setRunForm((p) => ({ ...p, pay_period: e.target.value }))} className={inputCls} />
-                            <input type="date" required value={runForm.run_date} onChange={(e) => setRunForm((p) => ({ ...p, run_date: e.target.value }))} className={inputCls} />
+                            <ErpField label="Pay Period" required>
+                                <input required placeholder="2026-04" value={runForm.pay_period} onChange={(e) => setRunForm((p) => ({ ...p, pay_period: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Run Date" required>
+                                <input type="date" required value={runForm.run_date} onChange={(e) => setRunForm((p) => ({ ...p, run_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnIndigoCls}>Run Payroll JV</button>
                         </form>
                         <div className="divide-y divide-slate-100 text-xs">

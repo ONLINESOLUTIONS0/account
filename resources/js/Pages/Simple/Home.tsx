@@ -10,7 +10,6 @@ import {
     Printer,
     RotateCcw,
     ScanText,
-    ShoppingCart,
     UserPlus,
 } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
@@ -109,13 +108,6 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                                 <UserPlus className="h-4 w-4 text-emerald-600" />
                                 <span>+ Add Customer / Vendor</span>
                             </button>
-                            <Link
-                                href="/pos"
-                                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-                            >
-                                <ShoppingCart className="h-4 w-4 text-emerald-400" />
-                                <span>{t.posCounter}</span>
-                            </Link>
                         </div>
                     </div>
                     {showPartyQuick && (

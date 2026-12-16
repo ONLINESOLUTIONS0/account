@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
-import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { ErpBadge, ErpCollapsibleForm, ErpEmptyRow, ErpField } from './ErpUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 export function ProBankingPanel({
@@ -238,32 +239,44 @@ export function ProBankingPanel({
             {tab === 'accounts' && (
                 <div className="space-y-4">
                     <div className="grid gap-4 lg:grid-cols-2">
-                        <form onSubmit={submitBankAccount} className={`${cardCls} space-y-2.5`}>
+                        <form onSubmit={submitBankAccount} className={`${cardCls} space-y-3`}>
                             <h2 className="text-sm font-bold text-slate-900">Register / Link Bank Account</h2>
-                            <div className="grid grid-cols-2 gap-2">
-                                <input required placeholder="Bank Name (e.g. HDFC Bank)" value={bankForm.bank_name} onChange={(e) => setBankForm((p) => ({ ...p, bank_name: e.target.value }))} className={inputCls} />
-                                <input required placeholder="Account Number" value={bankForm.account_number} onChange={(e) => setBankForm((p) => ({ ...p, account_number: e.target.value }))} className={inputCls} />
-                                <input placeholder="IFSC Code" value={bankForm.ifsc_code} onChange={(e) => setBankForm((p) => ({ ...p, ifsc_code: e.target.value }))} className={inputCls} />
-                                <input placeholder="UPI VPA (merchant@okaxis)" value={bankForm.upi_vpa} onChange={(e) => setBankForm((p) => ({ ...p, upi_vpa: e.target.value }))} className={inputCls} />
-                                <select value={bankForm.account_type} onChange={(e) => setBankForm((p) => ({ ...p, account_type: e.target.value }))} className={selectCls}>
-                                    <option value="CURRENT">CURRENT</option>
-                                    <option value="SAVINGS">SAVINGS</option>
-                                    <option value="CC_OD">CC / OD</option>
-                                    <option value="ESCROW">ESCROW</option>
-                                </select>
-                                <select value={bankForm.account_id} onChange={(e) => setBankForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
-                                    <option value="">Auto-Create GL Account</option>
-                                    {bankGlCandidates.map((a) => (
-                                        <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
-                                    ))}
-                                </select>
+                            <div className="grid grid-cols-2 gap-3">
+                                <ErpField label="Bank Name" required>
+                                    <input required placeholder="e.g. HDFC Bank" value={bankForm.bank_name} onChange={(e) => setBankForm((p) => ({ ...p, bank_name: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Account Number" required>
+                                    <input required placeholder="502000123456" value={bankForm.account_number} onChange={(e) => setBankForm((p) => ({ ...p, account_number: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="IFSC Code">
+                                    <input placeholder="HDFC0001234" value={bankForm.ifsc_code} onChange={(e) => setBankForm((p) => ({ ...p, ifsc_code: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="UPI VPA">
+                                    <input placeholder="merchant@okaxis" value={bankForm.upi_vpa} onChange={(e) => setBankForm((p) => ({ ...p, upi_vpa: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Account Type">
+                                    <select value={bankForm.account_type} onChange={(e) => setBankForm((p) => ({ ...p, account_type: e.target.value }))} className={selectCls}>
+                                        <option value="CURRENT">CURRENT</option>
+                                        <option value="SAVINGS">SAVINGS</option>
+                                        <option value="CC_OD">CC / OD</option>
+                                        <option value="ESCROW">ESCROW</option>
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Link GL Ledger">
+                                    <select value={bankForm.account_id} onChange={(e) => setBankForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
+                                        <option value="">Auto-Create GL Account</option>
+                                        {bankGlCandidates.map((a) => (
+                                            <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
+                                        ))}
+                                    </select>
+                                </ErpField>
                             </div>
                             <button type="submit" className={btnDarkCls}>Link Bank Account</button>
                         </form>
 
-                        <form onSubmit={submitStatementImport} className={`${cardCls} space-y-2.5`}>
+                        <form onSubmit={submitStatementImport} className={`${cardCls} space-y-3`}>
                             <div className="flex items-center justify-between gap-2">
-                                <h2 className="text-sm font-bold text-slate-900">Import Statement (CSV / XLSX / OFX) & BRS</h2>
+                                <h2 className="text-sm font-bold text-slate-900">Import Statement &amp; Run BRS</h2>
                                 {activeBankId && (
                                     <button
                                         type="button"
@@ -274,67 +287,90 @@ export function ProBankingPanel({
                                     </button>
                                 )}
                             </div>
-                            <div className="grid grid-cols-3 gap-2">
-                                <select value={stmtFormat} onChange={(e) => setStmtFormat(e.target.value as 'CSV' | 'OFX' | 'XLSX')} className={selectCls}>
-                                    <option value="CSV">CSV</option>
-                                    <option value="OFX">OFX</option>
-                                    <option value="XLSX">XLSX (Excel)</option>
-                                </select>
-                                <select value={mapperId} onChange={(e) => setMapperId(e.target.value)} className={`${selectCls} col-span-2`}>
-                                    <option value="">Default Bank Mapper</option>
-                                    {bankMappers.map((m) => (
-                                        <option key={m.id} value={m.id}>{m.profile_code} · {m.bank_name}</option>
-                                    ))}
-                                </select>
+                            <div className="grid grid-cols-3 gap-2.5">
+                                <ErpField label="File Format">
+                                    <select value={stmtFormat} onChange={(e) => setStmtFormat(e.target.value as 'CSV' | 'OFX' | 'XLSX')} className={selectCls}>
+                                        <option value="CSV">CSV</option>
+                                        <option value="OFX">OFX</option>
+                                        <option value="XLSX">XLSX (Excel)</option>
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Bank Mapping Profile" className="col-span-2">
+                                    <select value={mapperId} onChange={(e) => setMapperId(e.target.value)} className={selectCls}>
+                                        <option value="">Default Bank Mapper</option>
+                                        {bankMappers.map((m) => (
+                                            <option key={m.id} value={m.id}>{m.profile_code} · {m.bank_name}</option>
+                                        ))}
+                                    </select>
+                                </ErpField>
                             </div>
-                            <input
-                                type="file"
-                                accept=".csv,.ofx,.qfx,.xlsx"
-                                onChange={(e) => setStmtFile(e.target.files?.[0] ?? null)}
-                                className="block w-full text-xs text-slate-600 file:mr-2 file:rounded file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold"
-                            />
-                            <textarea
-                                rows={2}
-                                placeholder="Or paste CSV / OFX rows (e.g. Date,Narration,Reference,Debit,Credit)"
-                                value={stmtText}
-                                onChange={(e) => setStmtText(e.target.value)}
-                                className={`${inputCls} font-mono`}
-                            />
-                            <button type="submit" disabled={!activeBankId} className={`${btnIndigoCls} disabled:opacity-50`}>
+                            <ErpField label="Upload Statement File (.csv, .xlsx, .ofx)">
+                                <input
+                                    type="file"
+                                    accept=".csv,.ofx,.qfx,.xlsx"
+                                    onChange={(e) => setStmtFile(e.target.files?.[0] ?? null)}
+                                    className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-2 text-xs text-slate-600 file:mr-2 file:rounded file:border-0 file:bg-white file:px-2.5 file:py-1 file:text-xs file:font-semibold file:shadow-xs"
+                                />
+                            </ErpField>
+                            <ErpField label="Or Paste Statement Rows (CSV / OFX)">
+                                <textarea
+                                    rows={2}
+                                    placeholder="Date,Narration,Reference,Debit,Credit"
+                                    value={stmtText}
+                                    onChange={(e) => setStmtText(e.target.value)}
+                                    className={`${inputCls} font-mono`}
+                                />
+                            </ErpField>
+                            <button type="submit" disabled={!activeBankId} className={btnIndigoCls}>
                                 Import Bank Statement
                             </button>
                         </form>
                     </div>
 
-                    <div className={`${cardCls} space-y-2.5`}>
-                        <div className="flex items-center justify-between">
-                            <h2 className="text-sm font-bold text-slate-900">Bank Statement Mappers ({bankMappers.length})</h2>
-                            <button
-                                type="button"
-                                onClick={() => router.post('/bank/mappers/seed', {}, { preserveScroll: true })}
-                                className="rounded bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 cursor-pointer"
+                    <ErpCollapsibleForm
+                        title={`Bank Statement Mappers (${bankMappers.length})`}
+                        subtitle="Define CSV column layouts or seed standard Indian bank templates"
+                        buttonLabel="Add Statement Mapper"
+                    >
+                        <div className="space-y-3">
+                            <div className="flex justify-end">
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/bank/mappers/seed', {}, { preserveScroll: true })}
+                                    className={btnOutlineCls}
+                                >
+                                    Seed Default Bank Mappers
+                                </button>
+                            </div>
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post('/bank/mappers', mapperForm, {
+                                        preserveScroll: true,
+                                        onSuccess: () => setMapperForm((p) => ({ ...p, profile_code: '', bank_name: '' })),
+                                    });
+                                }}
+                                className="grid gap-2.5 sm:grid-cols-6 items-end"
                             >
-                                Seed Default Bank Mappers
-                            </button>
+                                <ErpField label="Profile Code" required>
+                                    <input required placeholder="AXIS-CSV" value={mapperForm.profile_code} onChange={(e) => setMapperForm((p) => ({ ...p, profile_code: e.target.value.toUpperCase() }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Bank Name" required>
+                                    <input required placeholder="Axis Bank" value={mapperForm.bank_name} onChange={(e) => setMapperForm((p) => ({ ...p, bank_name: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Date Column" required>
+                                    <input required value={mapperForm.date_column} onChange={(e) => setMapperForm((p) => ({ ...p, date_column: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Date Format" required>
+                                    <input required value={mapperForm.date_format} onChange={(e) => setMapperForm((p) => ({ ...p, date_format: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Narration Column" required>
+                                    <input required value={mapperForm.narration_column} onChange={(e) => setMapperForm((p) => ({ ...p, narration_column: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <button type="submit" className={btnDarkCls}>Add Mapper</button>
+                            </form>
                         </div>
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                router.post('/bank/mappers', mapperForm, {
-                                    preserveScroll: true,
-                                    onSuccess: () => setMapperForm((p) => ({ ...p, profile_code: '', bank_name: '' })),
-                                });
-                            }}
-                            className="grid gap-2 sm:grid-cols-6"
-                        >
-                            <input required placeholder="Code (AXIS-CSV)" value={mapperForm.profile_code} onChange={(e) => setMapperForm((p) => ({ ...p, profile_code: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input required placeholder="Bank Name" value={mapperForm.bank_name} onChange={(e) => setMapperForm((p) => ({ ...p, bank_name: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Date Col" value={mapperForm.date_column} onChange={(e) => setMapperForm((p) => ({ ...p, date_column: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Date Fmt (Y-m-d)" value={mapperForm.date_format} onChange={(e) => setMapperForm((p) => ({ ...p, date_format: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Narration Col" value={mapperForm.narration_column} onChange={(e) => setMapperForm((p) => ({ ...p, narration_column: e.target.value }))} className={inputCls} />
-                            <button type="submit" className={btnDarkCls}>Add Mapper</button>
-                        </form>
-                    </div>
+                    </ErpCollapsibleForm>
                 </div>
             )}
 
@@ -452,16 +488,22 @@ export function ProBankingPanel({
                                 if (!activeBankId) return;
                                 router.post('/cheque-books', { bank_account_id: Number(activeBankId), ...bookForm }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-3 gap-1.5"
+                            className="grid grid-cols-3 gap-2.5 items-end"
                         >
-                            <input required placeholder="Book Name" value={bookForm.book_name} onChange={(e) => setBookForm((p) => ({ ...p, book_name: e.target.value }))} className={`${inputCls} col-span-3`} />
-                            <input required type="number" placeholder="Start #" value={bookForm.start_number} onChange={(e) => setBookForm((p) => ({ ...p, start_number: e.target.value }))} className={inputCls} />
-                            <input required type="number" placeholder="End #" value={bookForm.end_number} onChange={(e) => setBookForm((p) => ({ ...p, end_number: e.target.value }))} className={inputCls} />
+                            <ErpField label="Book Name" required className="col-span-3">
+                                <input required placeholder="Main Current Book" value={bookForm.book_name} onChange={(e) => setBookForm((p) => ({ ...p, book_name: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Start Leaf #" required>
+                                <input required type="number" value={bookForm.start_number} onChange={(e) => setBookForm((p) => ({ ...p, start_number: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="End Leaf #" required>
+                                <input required type="number" value={bookForm.end_number} onChange={(e) => setBookForm((p) => ({ ...p, end_number: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" disabled={!activeBankId} className={btnDarkCls}>Add Book</button>
                         </form>
                         <div className="divide-y divide-slate-100 text-xs">
                             {chequeBooks.map((cb) => (
-                                <div key={cb.id} className="flex justify-between py-1">
+                                <div key={cb.id} className="flex justify-between py-1.5">
                                     <span className="font-semibold">{cb.book_name}</span>
                                     <span className="font-mono text-slate-500">#{cb.start_number}..{cb.end_number} (Next: {cb.next_number})</span>
                                 </div>
@@ -470,23 +512,35 @@ export function ProBankingPanel({
                     </div>
 
                     <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">Issue / Receive Cheques & PDCs ({cheques.length})</h2>
-                        <form onSubmit={submitCheque} className="grid grid-cols-2 gap-2">
-                            <select value={chequeForm.direction} onChange={(e) => setChequeForm((p) => ({ ...p, direction: e.target.value }))} className={selectCls}>
-                                <option value="ISSUED">Issued</option>
-                                <option value="RECEIVED">Received</option>
-                            </select>
-                            <input placeholder="Cheque # (optional)" value={chequeForm.cheque_no} onChange={(e) => setChequeForm((p) => ({ ...p, cheque_no: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Payee / Drawer Name" value={chequeForm.payee_or_drawer_name} onChange={(e) => setChequeForm((p) => ({ ...p, payee_or_drawer_name: e.target.value }))} className={`${inputCls} col-span-2`} />
-                            <select value={chequeForm.party_id} onChange={(e) => setChequeForm((p) => ({ ...p, party_id: e.target.value }))} className={`${selectCls} col-span-2`}>
-                                <option value="">Optional Party Link</option>
-                                {parties.map((pt) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
-                            </select>
-                            <input required placeholder="Amount ₹" value={chequeForm.amount} onChange={(e) => setChequeForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
-                            <input type="date" value={chequeForm.cheque_date} onChange={(e) => setChequeForm((p) => ({ ...p, cheque_date: e.target.value }))} className={inputCls} />
-                            <label className="flex items-center gap-1.5 text-xs text-slate-700">
+                        <h2 className="text-sm font-bold text-slate-900">Issue / Receive Cheques &amp; PDCs ({cheques.length})</h2>
+                        <form onSubmit={submitCheque} className="grid grid-cols-2 gap-2.5 items-end">
+                            <ErpField label="Direction">
+                                <select value={chequeForm.direction} onChange={(e) => setChequeForm((p) => ({ ...p, direction: e.target.value }))} className={selectCls}>
+                                    <option value="ISSUED">Issued</option>
+                                    <option value="RECEIVED">Received</option>
+                                </select>
+                            </ErpField>
+                            <ErpField label="Cheque No">
+                                <input placeholder="Optional (auto from book)" value={chequeForm.cheque_no} onChange={(e) => setChequeForm((p) => ({ ...p, cheque_no: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Payee / Drawer Name" required className="col-span-2">
+                                <input required placeholder="Recipient or Payer Name" value={chequeForm.payee_or_drawer_name} onChange={(e) => setChequeForm((p) => ({ ...p, payee_or_drawer_name: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Party Ledger (Optional)" className="col-span-2">
+                                <select value={chequeForm.party_id} onChange={(e) => setChequeForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                    <option value="">None</option>
+                                    {parties.map((pt) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Amount (₹)" required>
+                                <input type="number" step="0.01" required placeholder="0.00" value={chequeForm.amount} onChange={(e) => setChequeForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Cheque Date">
+                                <input type="date" value={chequeForm.cheque_date} onChange={(e) => setChequeForm((p) => ({ ...p, cheque_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
                                 <input type="checkbox" checked={chequeForm.is_pdc} onChange={(e) => setChequeForm((p) => ({ ...p, is_pdc: e.target.checked }))} />
-                                <span>PDC Hold</span>
+                                <span>Post-Dated (PDC Hold)</span>
                             </label>
                             <button type="submit" disabled={!activeBankId} className={btnDarkCls}>Record Cheque</button>
                         </form>
@@ -527,7 +581,7 @@ export function ProBankingPanel({
             {tab === 'upi_fx' && (
                 <div className="grid gap-4 lg:grid-cols-2">
                     <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">Dynamic UPI QR & Payment Links ({upiRequests.length})</h2>
+                        <h2 className="text-sm font-bold text-slate-900">Dynamic UPI QR &amp; Payment Links ({upiRequests.length})</h2>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
@@ -538,10 +592,14 @@ export function ProBankingPanel({
                                     { preserveScroll: true, onSuccess: () => setUpiForm((p) => ({ ...p, amount: '' })) }
                                 );
                             }}
-                            className="grid grid-cols-2 gap-2"
+                            className="grid grid-cols-2 gap-2.5"
                         >
-                            <input required placeholder="Amount ₹" value={upiForm.amount} onChange={(e) => setUpiForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
-                            <input placeholder="Purpose Note" value={upiForm.purpose_note} onChange={(e) => setUpiForm((p) => ({ ...p, purpose_note: e.target.value }))} className={inputCls} />
+                            <ErpField label="Amount (₹)" required>
+                                <input type="number" step="0.01" required placeholder="0.00" value={upiForm.amount} onChange={(e) => setUpiForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Purpose / Invoice Note">
+                                <input placeholder="Invoice Payment" value={upiForm.purpose_note} onChange={(e) => setUpiForm((p) => ({ ...p, purpose_note: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" disabled={!activeBankId} className={`${btnIndigoCls} col-span-2`}>Generate Dynamic UPI QR</button>
                         </form>
                         <div className="max-h-48 overflow-auto divide-y divide-slate-100 text-xs">
@@ -550,7 +608,7 @@ export function ProBankingPanel({
                                     <div className="flex items-center justify-between font-semibold">
                                         <span className="font-mono text-indigo-700">{u.txn_ref} · {fmtINR(u.amount_minor)}</span>
                                         <div className="flex items-center gap-1">
-                                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">{u.status}</span>
+                                            <ErpBadge tone={u.status === 'PAID' ? 'emerald' : 'slate'}>{u.status}</ErpBadge>
                                             {u.payment_link_token && (
                                                 <a href={`/pay/${u.payment_link_token}`} target="_blank" rel="noreferrer" className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
                                                     Pay Link ↗
@@ -578,13 +636,13 @@ export function ProBankingPanel({
 
                     <div className={`${cardCls} space-y-3`}>
                         <div className="flex items-center justify-between">
-                            <h2 className="text-sm font-bold text-slate-900">FX Rates & AS-11 Revaluation</h2>
+                            <h2 className="text-sm font-bold text-slate-900">FX Rates &amp; AS-11 Revaluation</h2>
                             <button
                                 type="button"
                                 onClick={() => router.post('/fx/currencies/seed-indian', {}, { preserveScroll: true })}
-                                className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-700 cursor-pointer"
+                                className={btnOutlineCls}
                             >
-                                Seed INR/USD/EUR/GBP/AED
+                                Seed Currencies
                             </button>
                         </div>
                         <form
@@ -592,20 +650,30 @@ export function ProBankingPanel({
                                 e.preventDefault();
                                 router.post('/fx/rates', { company_id: companyId, ...fxForm }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-2 gap-2"
+                            className="grid grid-cols-2 gap-2.5"
                         >
-                            <input required maxLength={3} placeholder="From (USD)" value={fxForm.from_currency} onChange={(e) => setFxForm((p) => ({ ...p, from_currency: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input required maxLength={3} placeholder="To (INR)" value={fxForm.to_currency} onChange={(e) => setFxForm((p) => ({ ...p, to_currency: e.target.value.toUpperCase() }))} className={inputCls} />
-                            <input type="date" required value={fxForm.rate_date} onChange={(e) => setFxForm((p) => ({ ...p, rate_date: e.target.value }))} className={inputCls} />
-                            <input required placeholder="Rate (e.g. 86.50)" value={fxForm.rate} onChange={(e) => setFxForm((p) => ({ ...p, rate: e.target.value }))} className={inputCls} />
+                            <ErpField label="From Currency" required>
+                                <input required maxLength={3} placeholder="USD" value={fxForm.from_currency} onChange={(e) => setFxForm((p) => ({ ...p, from_currency: e.target.value.toUpperCase() }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="To Currency" required>
+                                <input required maxLength={3} placeholder="INR" value={fxForm.to_currency} onChange={(e) => setFxForm((p) => ({ ...p, to_currency: e.target.value.toUpperCase() }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Effective Date" required>
+                                <input type="date" required value={fxForm.rate_date} onChange={(e) => setFxForm((p) => ({ ...p, rate_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Exchange Rate" required>
+                                <input required placeholder="86.50" value={fxForm.rate} onChange={(e) => setFxForm((p) => ({ ...p, rate: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={`${btnDarkCls} col-span-2`}>Save FX Rate</button>
                         </form>
-                        <div className="border-t border-slate-200 pt-2.5 flex gap-2">
-                            <input type="date" value={revalueDate} onChange={(e) => setRevalueDate(e.target.value)} className={inputCls} />
+                        <div className="border-t border-slate-100 pt-3 flex items-end gap-2">
+                            <ErpField label="AS-11 Revaluation Date" className="flex-1">
+                                <input type="date" value={revalueDate} onChange={(e) => setRevalueDate(e.target.value)} className={inputCls} />
+                            </ErpField>
                             <button
                                 type="button"
                                 onClick={() => router.post('/fx/revalue', { company_id: companyId, branch_id: branchId, financial_year_id: fyId, as_of_date: revalueDate }, { preserveScroll: true })}
-                                className={`${btnAmberCls} whitespace-nowrap`}
+                                className={btnAmberCls}
                             >
                                 AS-11 Revalue
                             </button>
@@ -632,18 +700,20 @@ export function ProBankingPanel({
                                 narration: voucherLineModal.narration,
                             }, { preserveScroll: true, onSuccess: () => setVoucherLineModal(null) });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">1-Click Create Voucher from Bank Line</h3>
-                        <div className="rounded bg-slate-50 p-2 text-xs">
-                            {voucherLineModal.txn_date} · {fmtINR(voucherLineModal.amount_minor)} ({voucherLineModal.direction})
+                        <h3 className="text-sm font-bold text-slate-900">1-Click Create Voucher from Bank Line</h3>
+                        <div className="rounded-lg bg-slate-50 p-2.5 text-xs">
+                            {voucherLineModal.txn_date} · <strong>{fmtINR(voucherLineModal.amount_minor)}</strong> ({voucherLineModal.direction})
                         </div>
-                        <select value={lineCounterAcc} onChange={(e) => setLineCounterAcc(e.target.value)} className={selectCls}>
-                            {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
-                        </select>
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setVoucherLineModal(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
-                            <button type="submit" className={btnEmeraldCls}>Post & Reconcile</button>
+                        <ErpField label="Offset GL Account" required>
+                            <select value={lineCounterAcc} onChange={(e) => setLineCounterAcc(e.target.value)} className={selectCls}>
+                                {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setVoucherLineModal(null)} className={btnOutlineCls}>Cancel</button>
+                            <button type="submit" className={btnEmeraldCls}>Post &amp; Reconcile</button>
                         </div>
                     </form>
                 </div>
@@ -659,13 +729,17 @@ export function ProBankingPanel({
                                 onSuccess: () => setCollectModal(null),
                             });
                         }}
-                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
                     >
-                        <h3 className="text-sm font-bold">Confirm UPI Settlement · {collectModal.txn_ref}</h3>
-                        <input required placeholder="Bank UTR Reference No" value={collectForm.utr_no} onChange={(e) => setCollectForm((p) => ({ ...p, utr_no: e.target.value }))} className={inputCls} />
-                        <input type="date" required value={collectForm.collection_date} onChange={(e) => setCollectForm((p) => ({ ...p, collection_date: e.target.value }))} className={inputCls} />
-                        <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setCollectModal(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                        <h3 className="text-sm font-bold text-slate-900">Confirm UPI Settlement · {collectModal.txn_ref}</h3>
+                        <ErpField label="Bank UTR Reference No" required>
+                            <input required placeholder="412345678901" value={collectForm.utr_no} onChange={(e) => setCollectForm((p) => ({ ...p, utr_no: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Collection Date" required>
+                            <input type="date" required value={collectForm.collection_date} onChange={(e) => setCollectForm((p) => ({ ...p, collection_date: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setCollectModal(null)} className={btnOutlineCls}>Cancel</button>
                             <button type="submit" className={btnEmeraldCls}>Record Receipt</button>
                         </div>
                     </form>

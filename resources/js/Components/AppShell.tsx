@@ -1,6 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Building2, Command, KeyRound, LogOut, Plus, Search, ShoppingCart, Sparkles, ToggleLeft, ToggleRight, X } from 'lucide-react';
+import {
+    Building2,
+    ChevronDown,
+    Command,
+    Globe,
+    KeyRound,
+    LogOut,
+    Plus,
+    Search,
+    Settings,
+    ShoppingCart,
+    Sparkles,
+    ToggleLeft,
+    ToggleRight,
+    X,
+} from 'lucide-react';
 import { getLabels } from '../i18n/labels';
 
 export interface SharedProps extends Record<string, unknown> {
@@ -81,7 +96,9 @@ export default function AppShell({
 
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [query, setQuery] = useState('');
-    const [accountModal, setAccountModal] = useState<'closed' | 'company' | 'password'>('closed');
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const [drawerSubSection, setDrawerSubSection] = useState<'none' | 'company' | 'password'>('none');
+
     const [companyForm, setCompanyForm] = useState({
         code: '',
         name: '',
@@ -101,6 +118,7 @@ export default function AppShell({
 
     const toggleMode = () => {
         const nextMode = uiMode === 'SIMPLE' ? 'PRO' : 'SIMPLE';
+        setDrawerOpen(false);
         router.post(
             '/preferences',
             { ui_mode: nextMode },
@@ -127,11 +145,16 @@ export default function AppShell({
                 toggleMode();
             } else if (e.key === 'Escape') {
                 setPaletteOpen(false);
-                setAccountModal('closed');
+                setDrawerOpen(false);
             }
         };
+        const openSettings = () => setDrawerOpen(true);
         window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
+        window.addEventListener('lc:open-settings', openSettings);
+        return () => {
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('lc:open-settings', openSettings);
+        };
     });
 
     const filteredCommands = GO_TO_COMMANDS.filter((c) =>
@@ -143,8 +166,8 @@ export default function AppShell({
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900">
             <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
+                    <div className="flex min-w-0 items-center gap-2.5">
                         <Link
                             href={uiMode === 'SIMPLE' ? '/simple' : '/pro/overview'}
                             className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white"
@@ -153,61 +176,25 @@ export default function AppShell({
                             <span>LedgerCraft</span>
                         </Link>
 
-                        {tenant?.companies && tenant.companies.length > 0 && (
-                            <select
-                                aria-label="Active Company"
-                                value={tenant.company.id}
-                                onChange={(e) => router.post('/companies/switch', { company_id: Number(e.target.value) })}
-                                className="max-w-[180px] shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                        {tenant?.company && (
+                            <button
+                                type="button"
+                                onClick={() => setDrawerOpen(true)}
+                                title="Switch Company, Branch, FY or Settings"
+                                className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                             >
-                                {tenant.companies.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                        {c.name} ({c.code})
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        {tenant?.branches && tenant.branches.length > 0 && (
-                            <select
-                                aria-label="Active Branch"
-                                value={tenant.activeBranch?.id ?? ''}
-                                onChange={(e) => router.post('/branches/switch', { branch_id: Number(e.target.value) })}
-                                className="hidden max-w-[150px] shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
-                            >
-                                {tenant.branches.map((b) => (
-                                    <option key={b.id} value={b.id}>
-                                        {b.code} · {b.name}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        {tenant?.financialYears && tenant.financialYears.length > 0 ? (
-                            <select
-                                aria-label="Active Financial Year"
-                                value={tenant.activeFy?.id ?? ''}
-                                onChange={(e) =>
-                                    router.post('/financial-years/switch', { financial_year_id: Number(e.target.value) })
-                                }
-                                className="hidden shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
-                            >
-                                {tenant.financialYears.map((fy) => (
-                                    <option key={fy.id} value={fy.id}>
-                                        FY {fy.code}{fy.is_closed ? ' (Closed)' : ''}
-                                    </option>
-                                ))}
-                            </select>
-                        ) : (
-                            tenant?.activeFy && (
-                                <span className="hidden shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 md:inline-block">
-                                    FY {tenant.activeFy.code}
+                                <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                                <span className="truncate max-w-[220px] sm:max-w-xs">
+                                    {tenant.company.name}
+                                    {tenant.activeBranch ? ` · ${tenant.activeBranch.code}` : ''}
+                                    {tenant.activeFy ? ` · FY ${tenant.activeFy.code}` : ''}
                                 </span>
-                            )
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            </button>
                         )}
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-2">
                         <button
                             type="button"
                             onClick={() => setPaletteOpen(true)}
@@ -215,68 +202,26 @@ export default function AppShell({
                             title="Alt+G or Ctrl+K"
                         >
                             <Search className="h-3.5 w-3.5" />
-                            <span className="hidden lg:inline">Go To</span>
+                            <span className="hidden sm:inline">Go To</span>
                             <kbd className="rounded bg-slate-100 px-1 text-[10px] text-slate-500">Alt+G</kbd>
                         </button>
 
                         <Link
                             href="/pos"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                         >
                             <ShoppingCart className="h-3.5 w-3.5" />
-                            <span>{t.posCounter}</span>
+                            <span className="hidden sm:inline">{t.posCounter}</span>
                         </Link>
 
-                        <div className="flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs">
-                            {(['en', 'hi', 'hinglish'] as const).map((loc) => (
-                                <button
-                                    key={loc}
-                                    type="button"
-                                    onClick={() => changeLocale(loc)}
-                                    className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
-                                        locale === loc ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {loc === 'en' ? 'EN' : loc === 'hi' ? 'हिन्दी' : 'Hinglish'}
-                                </button>
-                            ))}
-                        </div>
-
                         <button
                             type="button"
-                            onClick={toggleMode}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                                uiMode === 'SIMPLE'
-                                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                                    : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                            }`}
-                            title="Ctrl+Shift+M"
+                            onClick={() => setDrawerOpen(true)}
+                            aria-label="Open Workspace Settings"
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
                         >
-                            {uiMode === 'SIMPLE' ? (
-                                <ToggleLeft className="h-4 w-4" />
-                            ) : (
-                                <ToggleRight className="h-4 w-4" />
-                            )}
-                            <span>{uiMode === 'SIMPLE' ? t.switchToPro : t.switchToSimple}</span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => setAccountModal('company')}
-                            title="Create New Business or Change Password"
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                            <Building2 className="h-3.5 w-3.5 text-slate-500" />
-                            <span className="hidden xl:inline">+ Business / Password</span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => router.post('/logout')}
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-                        >
-                            <LogOut className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">{t.logout}</span>
+                            <Settings className="h-3.5 w-3.5 text-emerald-400" />
+                            <span>Settings</span>
                         </button>
                     </div>
                 </div>
@@ -300,185 +245,331 @@ export default function AppShell({
                 {children}
             </main>
 
-            {accountModal !== 'closed' && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-                    <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                            <div className="flex gap-2 text-xs font-bold">
-                                <button
-                                    type="button"
-                                    onClick={() => setAccountModal('company')}
-                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 cursor-pointer ${
-                                        accountModal === 'company' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                                    }`}
-                                >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    <span>New Business / Company</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setAccountModal('password')}
-                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 cursor-pointer ${
-                                        accountModal === 'password' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                                    }`}
-                                >
-                                    <KeyRound className="h-3.5 w-3.5" />
-                                    <span>Change Password</span>
-                                </button>
+            {/* Right Slide-Over Workspace & Account Settings Drawer */}
+            {drawerOpen && (
+                <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-[1px]">
+                    <div
+                        className="flex-1"
+                        onClick={() => setDrawerOpen(false)}
+                        aria-hidden="true"
+                    />
+                    <aside
+                        aria-label="Workspace Settings Drawer"
+                        className="flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                            <div>
+                                <h2 className="text-sm font-extrabold text-slate-900">Workspace & Preferences</h2>
+                                {user && (
+                                    <p className="text-xs text-slate-500">
+                                        {user.name} · {user.email}
+                                    </p>
+                                )}
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setAccountModal('closed')}
-                                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                onClick={() => setDrawerOpen(false)}
+                                aria-label="Close Settings"
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
                             >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
 
-                        {accountModal === 'company' ? (
-                            <form
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    router.post('/companies', companyForm, {
-                                        onSuccess: () => {
-                                            setAccountModal('closed');
-                                            setCompanyForm({
-                                                code: '',
-                                                name: '',
-                                                state_code: '27',
-                                                pan: '',
-                                                gst_scheme: 'REGULAR',
-                                                ho_gstin: '',
-                                                fy_code: '2026-27',
-                                                fy_start_date: '2026-04-01',
-                                                fy_end_date: '2027-03-31',
-                                            });
-                                        },
-                                    });
-                                }}
-                                className="space-y-3 text-xs"
-                            >
-                                <div className="grid grid-cols-2 gap-2">
-                                    <input
-                                        required
-                                        placeholder="Company Code (e.g. KUM26)"
-                                        value={companyForm.code}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
-                                    <input
-                                        required
-                                        placeholder="Business / Legal Name"
-                                        value={companyForm.name}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, name: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
+                        <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+                            {/* Company / Branch / FY Context */}
+                            {tenant && (
+                                <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                                    <div className="font-bold uppercase tracking-wide text-slate-500">
+                                        Active Organization Context
+                                    </div>
+
+                                    {tenant.companies && tenant.companies.length > 0 && (
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-700">Company</label>
+                                            <select
+                                                aria-label="Active Company"
+                                                value={tenant.company.id}
+                                                onChange={(e) => {
+                                                    setDrawerOpen(false);
+                                                    router.post('/companies/switch', { company_id: Number(e.target.value) });
+                                                }}
+                                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800"
+                                            >
+                                                {tenant.companies.map((c) => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.name} ({c.code})
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    {tenant.branches && tenant.branches.length > 0 && (
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-700">Branch</label>
+                                            <select
+                                                aria-label="Active Branch"
+                                                value={tenant.activeBranch?.id ?? ''}
+                                                onChange={(e) => {
+                                                    setDrawerOpen(false);
+                                                    router.post('/branches/switch', { branch_id: Number(e.target.value) });
+                                                }}
+                                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-medium text-slate-700"
+                                            >
+                                                {tenant.branches.map((b) => (
+                                                    <option key={b.id} value={b.id}>
+                                                        {b.code} · {b.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    {tenant.financialYears && tenant.financialYears.length > 0 && (
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-700">Financial Year</label>
+                                            <select
+                                                aria-label="Active Financial Year"
+                                                value={tenant.activeFy?.id ?? ''}
+                                                onChange={(e) => {
+                                                    setDrawerOpen(false);
+                                                    router.post('/financial-years/switch', { financial_year_id: Number(e.target.value) });
+                                                }}
+                                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-medium text-slate-700"
+                                            >
+                                                {tenant.financialYears.map((fy) => (
+                                                    <option key={fy.id} value={fy.id}>
+                                                        FY {fy.code}{fy.is_closed ? ' (Closed)' : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    )}
                                 </div>
-                                <div className="grid grid-cols-3 gap-2">
-                                    <input
-                                        required
-                                        maxLength={2}
-                                        placeholder="State (27)"
-                                        value={companyForm.state_code}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, state_code: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
-                                    <select
-                                        value={companyForm.gst_scheme}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, gst_scheme: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                            )}
+
+                            {/* Mode & Language */}
+                            <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
+                                <div className="font-bold uppercase tracking-wide text-slate-500">
+                                    Mode & Language
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={toggleMode}
+                                    className={`flex w-full items-center justify-between rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer ${
+                                        uiMode === 'SIMPLE'
+                                            ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                                            : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                                    }`}
+                                >
+                                    <span className="flex items-center gap-2">
+                                        {uiMode === 'SIMPLE' ? <ToggleLeft className="h-4 w-4" /> : <ToggleRight className="h-4 w-4" />}
+                                        <span>{uiMode === 'SIMPLE' ? t.switchToPro : t.switchToSimple}</span>
+                                    </span>
+                                    <span className="rounded bg-black/15 px-2 py-0.5 text-[10px]">Ctrl+Shift+M</span>
+                                </button>
+
+                                <div>
+                                    <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-slate-700">
+                                        <Globe className="h-3.5 w-3.5 text-slate-500" />
+                                        <span>Language</span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1">
+                                        {(['en', 'hi', 'hinglish'] as const).map((loc) => (
+                                            <button
+                                                key={loc}
+                                                type="button"
+                                                onClick={() => changeLocale(loc)}
+                                                className={`rounded-lg py-1.5 font-semibold cursor-pointer ${
+                                                    locale === loc ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                                                }`}
+                                            >
+                                                {loc === 'en' ? 'English' : loc === 'hi' ? 'हिन्दी' : 'Hinglish'}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* New Business & Password Management */}
+                            <div className="space-y-2.5 rounded-2xl border border-slate-200 p-4">
+                                <div className="font-bold uppercase tracking-wide text-slate-500">
+                                    Business & Account Actions
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setDrawerSubSection((v) => (v === 'company' ? 'none' : 'company'))}
+                                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold cursor-pointer ${
+                                            drawerSubSection === 'company'
+                                                ? 'border-slate-900 bg-slate-900 text-white'
+                                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                        }`}
                                     >
-                                        <option value="REGULAR">Regular GST</option>
-                                        <option value="COMPOSITION">Composition</option>
-                                        <option value="UNREGISTERED">Unregistered</option>
-                                    </select>
-                                    <input
-                                        placeholder="PAN (optional)"
-                                        value={companyForm.pan}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, pan: e.target.value.toUpperCase() }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
+                                        <Plus className="h-3.5 w-3.5" />
+                                        <span>New Business</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDrawerSubSection((v) => (v === 'password' ? 'none' : 'password'))}
+                                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold cursor-pointer ${
+                                            drawerSubSection === 'password'
+                                                ? 'border-slate-900 bg-slate-900 text-white'
+                                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <KeyRound className="h-3.5 w-3.5" />
+                                        <span>Change Password</span>
+                                    </button>
                                 </div>
-                                <div className="grid grid-cols-3 gap-2">
-                                    <input
-                                        placeholder="HO GSTIN (opt)"
-                                        value={companyForm.ho_gstin}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, ho_gstin: e.target.value.toUpperCase() }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
-                                    <input
-                                        placeholder="FY Code (2026-27)"
-                                        value={companyForm.fy_code}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, fy_code: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
-                                    <input
-                                        type="date"
-                                        value={companyForm.fy_start_date}
-                                        onChange={(e) => setCompanyForm((p) => ({ ...p, fy_start_date: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-2 py-2"
-                                    />
-                                </div>
-                                <button
-                                    type="submit"
-                                    className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                                >
-                                    Create & Switch to Company
-                                </button>
-                            </form>
-                        ) : (
-                            <form
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    router.post('/profile/password', passwordForm, {
-                                        onSuccess: () => {
-                                            setAccountModal('closed');
-                                            setPasswordForm({ current_password: '', password: '', password_confirmation: '' });
-                                        },
-                                    });
-                                }}
-                                className="space-y-3 text-xs"
+
+                                {drawerSubSection === 'company' && (
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            router.post('/companies', companyForm, {
+                                                onSuccess: () => {
+                                                    setDrawerSubSection('none');
+                                                    setDrawerOpen(false);
+                                                    setCompanyForm({
+                                                        code: '',
+                                                        name: '',
+                                                        state_code: '27',
+                                                        pan: '',
+                                                        gst_scheme: 'REGULAR',
+                                                        ho_gstin: '',
+                                                        fy_code: '2026-27',
+                                                        fy_start_date: '2026-04-01',
+                                                        fy_end_date: '2027-03-31',
+                                                    });
+                                                },
+                                            });
+                                        }}
+                                        className="space-y-2 border-t border-slate-200 pt-3"
+                                    >
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <input
+                                                required
+                                                placeholder="Code (KUM26)"
+                                                value={companyForm.code}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                            />
+                                            <input
+                                                required
+                                                placeholder="Business Name"
+                                                value={companyForm.name}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, name: e.target.value }))}
+                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                            />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <input
+                                                required
+                                                maxLength={2}
+                                                placeholder="State (27)"
+                                                value={companyForm.state_code}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, state_code: e.target.value }))}
+                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                            />
+                                            <select
+                                                value={companyForm.gst_scheme}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, gst_scheme: e.target.value }))}
+                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                            >
+                                                <option value="REGULAR">Regular GST</option>
+                                                <option value="COMPOSITION">Composition</option>
+                                                <option value="UNREGISTERED">Unregistered</option>
+                                            </select>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <input
+                                                placeholder="FY Code (2026-27)"
+                                                value={companyForm.fy_code}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, fy_code: e.target.value }))}
+                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                            />
+                                            <input
+                                                type="date"
+                                                value={companyForm.fy_start_date}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, fy_start_date: e.target.value }))}
+                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                            />
+                                        </div>
+                                        <button
+                                            type="submit"
+                                            className="w-full rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                        >
+                                            Create & Switch Company
+                                        </button>
+                                    </form>
+                                )}
+
+                                {drawerSubSection === 'password' && (
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            router.post('/profile/password', passwordForm, {
+                                                onSuccess: () => {
+                                                    setDrawerSubSection('none');
+                                                    setDrawerOpen(false);
+                                                    setPasswordForm({ current_password: '', password: '', password_confirmation: '' });
+                                                },
+                                            });
+                                        }}
+                                        className="space-y-2 border-t border-slate-200 pt-3"
+                                    >
+                                        <input
+                                            type="password"
+                                            required
+                                            placeholder="Current password"
+                                            value={passwordForm.current_password}
+                                            onChange={(e) => setPasswordForm((p) => ({ ...p, current_password: e.target.value }))}
+                                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                                        />
+                                        <input
+                                            type="password"
+                                            required
+                                            minLength={8}
+                                            placeholder="New password (8+ chars)"
+                                            value={passwordForm.password}
+                                            onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
+                                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                                        />
+                                        <input
+                                            type="password"
+                                            required
+                                            minLength={8}
+                                            placeholder="Confirm new password"
+                                            value={passwordForm.password_confirmation}
+                                            onChange={(e) => setPasswordForm((p) => ({ ...p, password_confirmation: e.target.value }))}
+                                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                                        />
+                                        <button
+                                            type="submit"
+                                            className="w-full rounded-xl bg-slate-900 py-2 font-bold text-white hover:bg-slate-800 cursor-pointer"
+                                        >
+                                            Update Password
+                                        </button>
+                                    </form>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="border-t border-slate-200 p-4">
+                            <button
+                                type="button"
+                                onClick={() => router.post('/logout')}
+                                className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
                             >
-                                <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
-                                    Signed in as <span className="font-bold text-slate-900">{user?.name}</span> ({user?.email})
-                                </div>
-                                <input
-                                    type="password"
-                                    required
-                                    placeholder="Current password"
-                                    value={passwordForm.current_password}
-                                    onChange={(e) => setPasswordForm((p) => ({ ...p, current_password: e.target.value }))}
-                                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                                />
-                                <div className="grid grid-cols-2 gap-2">
-                                    <input
-                                        type="password"
-                                        required
-                                        minLength={8}
-                                        placeholder="New password (8+ chars)"
-                                        value={passwordForm.password}
-                                        onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
-                                    <input
-                                        type="password"
-                                        required
-                                        minLength={8}
-                                        placeholder="Confirm new password"
-                                        value={passwordForm.password_confirmation}
-                                        onChange={(e) => setPasswordForm((p) => ({ ...p, password_confirmation: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-3 py-2"
-                                    />
-                                </div>
-                                <button
-                                    type="submit"
-                                    className="w-full rounded-xl bg-slate-900 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
-                                >
-                                    Update Password
-                                </button>
-                            </form>
-                        )}
-                    </div>
+                                <LogOut className="h-4 w-4" />
+                                <span>{t.logout}</span>
+                            </button>
+                        </div>
+                    </aside>
                 </div>
             )}
 
