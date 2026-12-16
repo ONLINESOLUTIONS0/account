@@ -84,42 +84,47 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
     const anyProcessing = loginForm.processing || regForm.processing || demoForm.processing;
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 p-4">
-            <div className="grid w-full max-w-4xl overflow-hidden rounded-3xl bg-white shadow-2xl md:grid-cols-2">
-                <div className="flex flex-col justify-between bg-slate-900 p-8 text-white">
+        <div className="flex min-h-screen w-full items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-3 sm:p-6">
+            <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-white shadow-2xl md:grid-cols-12">
+                <div className="flex flex-col justify-between bg-slate-950 p-7 text-white md:col-span-5 sm:p-9">
                     <div>
-                        <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300">
+                        <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
                             <Sparkles className="h-3.5 w-3.5" />
-                            <span>LedgerCraft v2</span>
+                            <span>LedgerCraft ERP v2</span>
                         </div>
-                        <h1 className="mt-4 text-3xl font-extrabold tracking-tight">
-                            Simple for Everyone.
-                            <br />
-                            Built for CAs.
+                        <h1 className="mt-5 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                            Billing, Accounting &amp; Retail POS Unified.
                         </h1>
-                        <p className="mt-3 text-sm text-slate-300">
-                            Create bills, track udhar/receivables, manage GST & offline POS effortlessly — backed by
-                            immutable MySQL double-entry accounting.
+                        <p className="mt-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
+                            Built for retail counters, distributors, manufacturers &amp; CA practices — combining Zoho-clean GST invoicing, Tally speed shortcuts, and Marg offline POS in one adaptive suite.
                         </p>
                     </div>
 
-                    <ul className="mt-8 space-y-3 text-sm text-slate-200">
-                        <li className="flex items-center gap-2">
-                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                            <span>Zero-jargon Simple Mode in English, हिन्दी & Hinglish</span>
-                        </li>
-                        <li className="flex items-center gap-2">
-                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                            <span>1-Click Pro Mode with Tally shortcuts (Alt+G, F4–F9)</span>
-                        </li>
-                        <li className="flex items-center gap-2">
-                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                            <span>Works Offline at Retail POS Counters</span>
-                        </li>
-                    </ul>
+                    <div className="mt-8 space-y-3 border-t border-white/10 pt-6">
+                        <div className="grid grid-cols-2 gap-2.5 text-xs">
+                            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+                                <div className="font-bold text-emerald-300">Tally + CA Desk</div>
+                                <div className="mt-0.5 text-[11px] text-slate-400">F4–F9 Vouchers, GSTR-1/2B/3B, Audit Chain</div>
+                            </div>
+                            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+                                <div className="font-bold text-indigo-300">Touch Retail POS</div>
+                                <div className="mt-0.5 text-[11px] text-slate-400">Barcode Scan, Parked Bills, 80mm Print</div>
+                            </div>
+                        </div>
+                        <ul className="space-y-2 text-xs text-slate-300">
+                            <li className="flex items-center gap-2">
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                                <span>Simple Mode in English, हिन्दी &amp; Hinglish</span>
+                            </li>
+                            <li className="flex items-center gap-2">
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                                <span>Adapts smoothly to mobile, tablet &amp; desktop displays</span>
+                            </li>
+                        </ul>
+                    </div>
                 </div>
 
-                <div className="p-8">
+                <div className="p-6 sm:p-9 md:col-span-7">
                     <div className="mb-6 flex rounded-xl bg-slate-100 p-1 text-sm font-semibold">
                         <button
                             type="button"

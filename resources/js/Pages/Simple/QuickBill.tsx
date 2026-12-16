@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, MessageCircle, Plus, Trash2, UserPlus } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
-import SimpleNav from '../../Components/SimpleNav';
 import { getLabels } from '../../i18n/labels';
 import { buildWhatsAppShareUrl, fmtINR } from '../../lib/format';
 
@@ -135,22 +134,23 @@ export default function QuickBill({
     };
 
     return (
-        <AppShell>
-            <div className="space-y-6">
-                <SimpleNav />
-                <div className="flex items-center justify-between">
+        <AppShell title={t.createBill}>
+            <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link
                         href="/simple"
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
                     >
-                        <ArrowLeft className="h-4 w-4" />
+                        <ArrowLeft className="h-3.5 w-3.5" />
                         <span>{t.backHome}</span>
                     </Link>
-                    <h1 className="text-xl font-extrabold text-slate-900">{t.createBill}</h1>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                        GST &amp; Inventory Auto-Posted
+                    </span>
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-3">
-                    <form onSubmit={submitBill} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-2">
+                <div className="grid gap-5 xl:grid-cols-12 items-start">
+                    <form onSubmit={submitBill} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs xl:col-span-8">
                         {/* Step 1: Customer */}
                         <div className="space-y-2">
                             <div className="flex items-center justify-between">
@@ -309,7 +309,7 @@ export default function QuickBill({
                         </div>
                     </form>
 
-                    <div className="space-y-4">
+                    <div className="space-y-4 xl:col-span-4">
                         {showNewCustomer && (
                             <form
                                 onSubmit={submitQuickCustomer}

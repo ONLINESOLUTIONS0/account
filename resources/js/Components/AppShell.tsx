@@ -1,12 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Building2,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Command,
     Globe,
     KeyRound,
     LogOut,
+    Menu,
+    PanelLeftClose,
+    PanelLeftOpen,
     Plus,
     Search,
     Settings,
@@ -17,6 +22,7 @@ import {
     X,
 } from 'lucide-react';
 import { getLabels } from '../i18n/labels';
+import { GO_TO_COMMANDS, PRO_NAV_GROUPS, SIMPLE_NAV_ITEMS } from '../lib/navigation';
 
 export interface SharedProps extends Record<string, unknown> {
     appName: string;
@@ -48,44 +54,18 @@ export interface SharedProps extends Record<string, unknown> {
     errors?: Record<string, string>;
 }
 
-const GO_TO_COMMANDS = [
-    { label: 'Simple Home (Create Bill / Money In / Out / Stock)', href: '/simple', mode: 'SIMPLE' },
-    { label: 'Create Bill / बिल बनाएं', href: '/simple/bill', mode: 'SIMPLE' },
-    { label: 'Money In / पैसे आए', href: '/simple/money-in', mode: 'SIMPLE' },
-    { label: 'Money Out & Expense / खर्च', href: '/simple/money-out', mode: 'SIMPLE' },
-    { label: 'Stock Check / स्टॉक देखें', href: '/simple/stock', mode: 'SIMPLE' },
-    { label: 'Offline POS Counter / रिटेल POS', href: '/pos', mode: 'ALL' },
-    { label: 'Pro: Overview & KPIs', href: '/pro/overview', mode: 'PRO' },
-    { label: 'Pro: Voucher Entry (F4–F9)', href: '/pro/voucher', mode: 'PRO' },
-    { label: 'Pro: Day Book', href: '/pro/daybook', mode: 'PRO' },
-    { label: 'Pro: Parties & Credit Limits', href: '/pro/parties', mode: 'PRO' },
-    { label: 'Pro: Invoices & Pipelines', href: '/pro/documents', mode: 'PRO' },
-    { label: 'Pro: Aging & MSME 43B(h)', href: '/pro/aging', mode: 'PRO' },
-    { label: 'Pro: Inventory & Godowns', href: '/pro/inventory', mode: 'PRO' },
-    { label: 'Pro: Manufacturing, BOMs & Job Work', href: '/pro/manufacturing', mode: 'PRO' },
-    { label: 'Pro: Distribution, FEFO Bins & Schemes', href: '/pro/distribution', mode: 'PRO' },
-    { label: 'Pro: Recurring Schedules & Automation', href: '/pro/recurring', mode: 'PRO' },
-    { label: 'Pro: AI Intelligence, OCR & 13-Wk Cash', href: '/pro/intelligence', mode: 'PRO' },
-    { label: 'Pro: Budgets & Variance', href: '/pro/budgets', mode: 'PRO' },
-    { label: 'Pro: Consolidation, Ind AS 115 & MRP', href: '/pro/consolidation', mode: 'PRO' },
-    { label: 'Pro: GST, e-Invoice & TDS', href: '/pro/tax', mode: 'PRO' },
-    { label: 'Pro: Banking, BRS, Cheques & FX', href: '/pro/banking', mode: 'PRO' },
-    { label: 'Pro: Fixed Assets & Depreciation', href: '/pro/assets', mode: 'PRO' },
-    { label: 'Pro: Payroll & Statutory', href: '/pro/payroll', mode: 'PRO' },
-    { label: 'Pro: Trial Balance', href: '/pro/trial', mode: 'PRO' },
-    { label: 'Pro: Profit & Loss', href: '/pro/pnl', mode: 'PRO' },
-    { label: 'Pro: Balance Sheet', href: '/pro/bs', mode: 'PRO' },
-    { label: 'Pro: Chart of Accounts', href: '/pro/coa', mode: 'PRO' },
-    { label: 'Pro: MCA Audit Log', href: '/pro/audit', mode: 'PRO' },
-    { label: 'Pro: Governance, RBAC, DPDP & Backups', href: '/pro/enterprise', mode: 'PRO' },
-];
-
 export default function AppShell({
     children,
     title,
+    activeProSection,
+    hideSidebar = false,
+    onQuickCreateLedger,
 }: {
     children: React.ReactNode;
     title?: string;
+    activeProSection?: string;
+    hideSidebar?: boolean;
+    onQuickCreateLedger?: () => void;
 }) {
     const page = usePage<SharedProps>();
     const { auth, tenant, flash, errors } = page.props;
@@ -93,7 +73,22 @@ export default function AppShell({
     const uiMode = user?.ui_mode ?? 'SIMPLE';
     const locale = user?.locale ?? 'en';
     const t = getLabels(locale);
+    const currentPath = page.url.split('?')[0];
 
+    const isProRoute = currentPath.startsWith('/pro') || (uiMode === 'PRO' && !currentPath.startsWith('/simple') && !currentPath.startsWith('/pos'));
+
+    const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        return window.localStorage.getItem('lc_sidebar_collapsed') === '1';
+    });
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
+    const [sidebarFilter, setSidebarFilter] = useState('');
+    const [openGroupIds, setOpenGroupIds] = useState<string[]>(() => {
+        const activeGrp = PRO_NAV_GROUPS.find((g) => g.items.some((it) => it.key === activeProSection));
+        return activeGrp ? Array.from(new Set(['books', 'sales', activeGrp.id])) : ['books', 'sales'];
+    });
+
+    const [quickMenuOpen, setQuickMenuOpen] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -116,9 +111,26 @@ export default function AppShell({
         password_confirmation: '',
     });
 
+    const toggleCollapse = () => {
+        setSidebarCollapsed((prev) => {
+            const next = !prev;
+            try {
+                window.localStorage.setItem('lc_sidebar_collapsed', next ? '1' : '0');
+            } catch {
+                // Ignore storage restriction
+            }
+            return next;
+        });
+    };
+
+    const toggleGroup = (id: string) => {
+        setOpenGroupIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    };
+
     const toggleMode = () => {
         const nextMode = uiMode === 'SIMPLE' ? 'PRO' : 'SIMPLE';
         setDrawerOpen(false);
+        setMobileNavOpen(false);
         router.post(
             '/preferences',
             { ui_mode: nextMode },
@@ -146,6 +158,8 @@ export default function AppShell({
             } else if (e.key === 'Escape') {
                 setPaletteOpen(false);
                 setDrawerOpen(false);
+                setMobileNavOpen(false);
+                setQuickMenuOpen(false);
             }
         };
         const openSettings = () => setDrawerOpen(true);
@@ -157,34 +171,307 @@ export default function AppShell({
         };
     });
 
-    const filteredCommands = GO_TO_COMMANDS.filter((c) =>
-        c.label.toLowerCase().includes(query.trim().toLowerCase())
+    const filteredCommands = useMemo(
+        () => GO_TO_COMMANDS.filter((c) => c.label.toLowerCase().includes(query.trim().toLowerCase())),
+        [query]
     );
 
+    const filteredProGroups = useMemo(() => {
+        const q = sidebarFilter.trim().toLowerCase();
+        if (!q) return PRO_NAV_GROUPS;
+        return PRO_NAV_GROUPS.map((g) => ({
+            ...g,
+            items: g.items.filter((i) => i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q)),
+        })).filter((g) => g.items.length > 0);
+    }, [sidebarFilter]);
+
+    const currentSectionLabel = useMemo(() => {
+        if (title) return title;
+        if (isProRoute && activeProSection) {
+            for (const g of PRO_NAV_GROUPS) {
+                const hit = g.items.find((it) => it.key === activeProSection);
+                if (hit) return hit.label;
+            }
+        }
+        const simpleHit = SIMPLE_NAV_ITEMS.find((s) => (s.exact ? currentPath === s.href : currentPath.startsWith(s.href)));
+        if (simpleHit) {
+            if (simpleHit.labelKey === 'home') return t.backHome.replace('Back to ', '');
+            return t[simpleHit.labelKey];
+        }
+        return 'Workspace';
+    }, [title, isProRoute, activeProSection, currentPath, t]);
+
     const errorList = errors ? Object.values(errors).filter(Boolean) : [];
+    const initials = (user?.name ?? 'U')
+        .split(' ')
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() ?? '')
+        .join('');
+
+    const renderSidebarBody = (compact: boolean, onNavigate?: () => void) => (
+        <div className="flex h-full flex-col bg-slate-950 text-slate-300">
+            {/* Brand Header */}
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-800/90 px-3.5">
+                <Link
+                    href={isProRoute ? '/pro/overview' : '/simple'}
+                    onClick={onNavigate}
+                    className="flex min-w-0 items-center gap-2.5"
+                >
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 shadow-sm">
+                        <Sparkles className="h-4 w-4" />
+                    </div>
+                    {!compact && (
+                        <div className="min-w-0">
+                            <div className="truncate text-sm font-extrabold tracking-tight text-white">LedgerCraft</div>
+                            <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                                {isProRoute ? 'Pro / CA Suite' : 'Smart Billing'}
+                            </div>
+                        </div>
+                    )}
+                </Link>
+                {onNavigate && (
+                    <button
+                        type="button"
+                        onClick={onNavigate}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden cursor-pointer"
+                        aria-label="Close Menu"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                )}
+            </div>
+
+            {/* Primary CTA + Filter */}
+            <div className="space-y-2 border-b border-slate-800/80 p-3">
+                <Link
+                    href={isProRoute ? '/pro/documents' : '/simple/bill'}
+                    onClick={onNavigate}
+                    title={isProRoute ? 'Create New Invoice or Bill' : t.createBill}
+                    className={`flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400 ${
+                        compact ? 'px-2' : 'px-3'
+                    }`}
+                >
+                    <Plus className="h-4 w-4 shrink-0" />
+                    {!compact && <span>{isProRoute ? 'New Invoice / Bill' : t.createBill}</span>}
+                </Link>
+
+                {isProRoute && !compact && (
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                        <input
+                            type="text"
+                            value={sidebarFilter}
+                            onChange={(e) => setSidebarFilter(e.target.value)}
+                            placeholder="Filter modules..."
+                            className="w-full rounded-lg border border-slate-800 bg-slate-900/90 py-1.5 pr-7 pl-8 text-xs text-slate-200 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                        />
+                        {sidebarFilter && (
+                            <button
+                                type="button"
+                                onClick={() => setSidebarFilter('')}
+                                className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                            >
+                                <X className="h-3 w-3" />
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* Scrollable Navigation Links */}
+            <nav aria-label="Primary Workspace Navigation" className="flex-1 space-y-2 overflow-y-auto px-2.5 py-3">
+                {isProRoute ? (
+                    filteredProGroups.map((grp) => {
+                        const isForceOpen = sidebarFilter.trim().length > 0 || compact;
+                        const isOpen = isForceOpen || openGroupIds.includes(grp.id) || grp.items.some((it) => it.key === activeProSection);
+                        return (
+                            <div key={grp.id} className="space-y-0.5">
+                                {!compact && (
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleGroup(grp.id)}
+                                        className="flex w-full items-center justify-between rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-300 cursor-pointer"
+                                    >
+                                        <span>{grp.label}</span>
+                                        {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                                    </button>
+                                )}
+                                {isOpen && (
+                                    <div className="space-y-0.5">
+                                        {grp.items.map((item) => {
+                                            const Icon = item.icon;
+                                            const active = activeProSection === item.key || currentPath === item.href;
+                                            return (
+                                                <Link
+                                                    key={item.key}
+                                                    href={item.href}
+                                                    preserveScroll
+                                                    onClick={onNavigate}
+                                                    title={item.label}
+                                                    className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
+                                                        active
+                                                            ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                                                            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                                                    } ${compact ? 'justify-center px-2' : ''}`}
+                                                >
+                                                    <span className="flex min-w-0 items-center gap-2.5">
+                                                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                                                        {!compact && <span className="truncate">{item.label}</span>}
+                                                    </span>
+                                                    {!compact && item.shortcut && (
+                                                        <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+                                                            {item.shortcut}
+                                                        </span>
+                                                    )}
+                                                </Link>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })
+                ) : (
+                    <div className="space-y-1">
+                        {!compact && (
+                            <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                Business Menu
+                            </div>
+                        )}
+                        {SIMPLE_NAV_ITEMS.map((item) => {
+                            const Icon = item.icon;
+                            const active = item.exact ? currentPath === item.href : currentPath.startsWith(item.href);
+                            const label = item.labelKey === 'home' ? t.backHome.replace('Back to ', '') : t[item.labelKey];
+                            return (
+                                <Link
+                                    key={item.href}
+                                    href={item.href}
+                                    onClick={onNavigate}
+                                    title={label}
+                                    className={`group flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
+                                        active
+                                            ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                                            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                                    } ${compact ? 'justify-center px-2' : ''}`}
+                                >
+                                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-400 group-hover:text-white'}`} />
+                                    {!compact && <span className="truncate">{label}</span>}
+                                </Link>
+                            );
+                        })}
+                    </div>
+                )}
+            </nav>
+
+            {/* Sidebar Footer */}
+            <div className="shrink-0 space-y-1.5 border-t border-slate-800/90 p-2.5">
+                {onQuickCreateLedger && !compact && (
+                    <button
+                        type="button"
+                        onClick={onQuickCreateLedger}
+                        className="flex w-full items-center justify-between rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    >
+                        <span>+ Quick Ledger</span>
+                        <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">Alt+C</kbd>
+                    </button>
+                )}
+                <button
+                    type="button"
+                    onClick={() => {
+                        onNavigate?.();
+                        setDrawerOpen(true);
+                    }}
+                    title="Company, FY & Settings"
+                    className={`flex w-full items-center gap-2.5 rounded-lg bg-slate-900/90 px-2.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 cursor-pointer ${
+                        compact ? 'justify-center' : 'justify-between'
+                    }`}
+                >
+                    <span className="flex min-w-0 items-center gap-2">
+                        <Settings className="h-4 w-4 shrink-0 text-emerald-400" />
+                        {!compact && <span className="truncate">Company, FY & Settings</span>}
+                    </span>
+                    {!compact && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />}
+                </button>
+            </div>
+        </div>
+    );
 
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-900">
-            <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-                <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                        <Link
-                            href={uiMode === 'SIMPLE' ? '/simple' : '/pro/overview'}
-                            className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white"
-                        >
-                            <Sparkles className="h-4 w-4 text-emerald-400" />
-                            <span>LedgerCraft</span>
-                        </Link>
+        <div className="flex min-h-screen w-full bg-slate-100 text-slate-900">
+            {/* Desktop Persistent Enterprise Sidebar */}
+            {!hideSidebar && (
+                <aside
+                    data-app-sidebar="true"
+                    className={`hidden shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen transition-all duration-200 ${
+                        sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
+                    }`}
+                >
+                    {renderSidebarBody(sidebarCollapsed)}
+                </aside>
+            )}
+
+            {/* Mobile & Tablet Off-Canvas Sidebar Drawer */}
+            {!hideSidebar && mobileNavOpen && (
+                <div className="fixed inset-0 z-50 flex lg:hidden">
+                    <div className="w-72 max-w-[85vw] shrink-0 shadow-2xl">
+                        {renderSidebarBody(false, () => setMobileNavOpen(false))}
+                    </div>
+                    <div
+                        className="flex-1 bg-slate-950/60 backdrop-blur-[1px]"
+                        onClick={() => setMobileNavOpen(false)}
+                        aria-hidden="true"
+                    />
+                </div>
+            )}
+
+            {/* Fluid Full-Width Content Workspace */}
+            <div className="flex min-w-0 flex-1 flex-col">
+                <header className="no-print sticky top-0 z-30 flex h-14 w-full items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur sm:px-5">
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                        {!hideSidebar && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileNavOpen(true)}
+                                    aria-label="Open Navigation Menu"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 lg:hidden cursor-pointer"
+                                >
+                                    <Menu className="h-4 w-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={toggleCollapse}
+                                    title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+                                    className="hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 lg:inline-flex cursor-pointer"
+                                >
+                                    {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+                                </button>
+                            </>
+                        )}
+
+                        {hideSidebar && (
+                            <Link
+                                href={uiMode === 'SIMPLE' ? '/simple' : '/pro/overview'}
+                                className="flex shrink-0 items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white"
+                            >
+                                <ChevronLeft className="h-4 w-4 text-emerald-400" />
+                                <span>LedgerCraft</span>
+                            </Link>
+                        )}
+
+                        <div className="min-w-0">
+                            <div className="truncate text-sm font-bold text-slate-900">{currentSectionLabel}</div>
+                        </div>
 
                         {tenant?.company && (
                             <button
                                 type="button"
                                 onClick={() => setDrawerOpen(true)}
                                 title="Switch Company, Branch, FY or Settings"
-                                className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                className="hidden md:inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                             >
                                 <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                                <span className="truncate max-w-[220px] sm:max-w-xs">
+                                <span className="truncate max-w-[200px] xl:max-w-xs">
                                     {tenant.company.name}
                                     {tenant.activeBranch ? ` · ${tenant.activeBranch.code}` : ''}
                                     {tenant.activeFy ? ` · FY ${tenant.activeFy.code}` : ''}
@@ -194,72 +481,107 @@ export default function AppShell({
                         )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                        {/* Quick Create Menu */}
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setQuickMenuOpen((v) => !v)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 cursor-pointer"
+                            >
+                                <Plus className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Quick Add</span>
+                                <ChevronDown className="h-3 w-3 opacity-80" />
+                            </button>
+                            {quickMenuOpen && (
+                                <>
+                                    <div className="fixed inset-0 z-40" onClick={() => setQuickMenuOpen(false)} aria-hidden="true" />
+                                    <div className="absolute right-0 z-50 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl">
+                                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                            Create Instantly
+                                        </div>
+                                        {[
+                                            { label: 'Sales Invoice / Purchase Bill', href: isProRoute ? '/pro/documents' : '/simple/bill' },
+                                            { label: 'Accounting Voucher (F4–F9)', href: '/pro/voucher' },
+                                            { label: 'Customer / Vendor Master', href: '/pro/parties' },
+                                            { label: 'Inventory Item / Stock', href: isProRoute ? '/pro/inventory' : '/simple/stock' },
+                                            { label: 'Retail POS Sale', href: '/pos' },
+                                        ].map((q) => (
+                                            <Link
+                                                key={q.label}
+                                                href={q.href}
+                                                onClick={() => setQuickMenuOpen(false)}
+                                                className="block rounded-lg px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"
+                                            >
+                                                {q.label}
+                                            </Link>
+                                        ))}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+
                         <button
                             type="button"
                             onClick={() => setPaletteOpen(true)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                             title="Alt+G or Ctrl+K"
                         >
                             <Search className="h-3.5 w-3.5" />
                             <span className="hidden sm:inline">Go To</span>
-                            <kbd className="rounded bg-slate-100 px-1 text-[10px] text-slate-500">Alt+G</kbd>
+                            <kbd className="hidden md:inline rounded bg-slate-100 px-1 text-[10px] text-slate-500">Alt+G</kbd>
                         </button>
 
                         <Link
                             href="/pos"
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                         >
                             <ShoppingCart className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">{t.posCounter}</span>
+                            <span className="hidden md:inline">{t.posCounter}</span>
                         </Link>
 
                         <button
                             type="button"
                             onClick={() => setDrawerOpen(true)}
                             aria-label="Open Workspace Settings"
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
                         >
-                            <Settings className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Settings</span>
+                            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-[9px] font-extrabold text-slate-950">
+                                {initials || 'U'}
+                            </span>
+                            <span className="hidden sm:inline">Settings</span>
                         </button>
                     </div>
-                </div>
-            </header>
+                </header>
 
-            <main className="mx-auto max-w-7xl px-4 py-6">
-                {title && <h1 className="mb-4 text-xl font-bold text-slate-900">{title}</h1>}
+                <main className="w-full flex-1 px-3 py-4 sm:px-5 sm:py-5 lg:px-6">
+                    {flash?.success && (
+                        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 shadow-xs">
+                            {flash.success}
+                        </div>
+                    )}
 
-                {flash?.success && (
-                    <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
-                        {flash.success}
-                    </div>
-                )}
+                    {(flash?.error || errorList.length > 0) && (
+                        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 shadow-xs">
+                            {flash?.error ?? errorList.join(' | ')}
+                        </div>
+                    )}
 
-                {(flash?.error || errorList.length > 0) && (
-                    <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900">
-                        {flash?.error ?? errorList.join(' | ')}
-                    </div>
-                )}
-
-                {children}
-            </main>
+                    {children}
+                </main>
+            </div>
 
             {/* Right Slide-Over Workspace & Account Settings Drawer */}
             {drawerOpen && (
                 <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-[1px]">
-                    <div
-                        className="flex-1"
-                        onClick={() => setDrawerOpen(false)}
-                        aria-hidden="true"
-                    />
+                    <div className="flex-1" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
                     <aside
                         aria-label="Workspace Settings Drawer"
                         className="flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
                     >
                         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
                             <div>
-                                <h2 className="text-sm font-extrabold text-slate-900">Workspace & Preferences</h2>
+                                <h2 className="text-sm font-extrabold text-slate-900">Workspace &amp; Preferences</h2>
                                 {user && (
                                     <p className="text-xs text-slate-500">
                                         {user.name} · {user.email}
@@ -277,7 +599,6 @@ export default function AppShell({
                         </div>
 
                         <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
-                            {/* Company / Branch / FY Context */}
                             {tenant && (
                                 <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
                                     <div className="font-bold uppercase tracking-wide text-slate-500">
@@ -349,11 +670,8 @@ export default function AppShell({
                                 </div>
                             )}
 
-                            {/* Mode & Language */}
                             <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
-                                <div className="font-bold uppercase tracking-wide text-slate-500">
-                                    Mode & Language
-                                </div>
+                                <div className="font-bold uppercase tracking-wide text-slate-500">Mode &amp; Language</div>
 
                                 <button
                                     type="button"
@@ -393,10 +711,9 @@ export default function AppShell({
                                 </div>
                             </div>
 
-                            {/* New Business & Password Management */}
                             <div className="space-y-2.5 rounded-2xl border border-slate-200 p-4">
                                 <div className="font-bold uppercase tracking-wide text-slate-500">
-                                    Business & Account Actions
+                                    Business &amp; Account Actions
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-2">
@@ -503,7 +820,7 @@ export default function AppShell({
                                             type="submit"
                                             className="w-full rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-700 cursor-pointer"
                                         >
-                                            Create & Switch Company
+                                            Create &amp; Switch Company
                                         </button>
                                     </form>
                                 )}

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { fmtINR } from '../../lib/format';
 import { ErpBadge, ErpCollapsibleForm, ErpEmptyRow, ErpField, ErpSectionToolbar } from './ErpUi';
 import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
@@ -344,6 +344,20 @@ export function DocumentsPanel({
         }
     };
 
+    const docTotals = useMemo(() => {
+        let taxable = 0;
+        let gst = 0;
+        for (const l of lines) {
+            const q = Number(l.quantity) || 0;
+            const rate = Number(l.unit_price) || 0;
+            const taxPct = Number(l.gst_rate_pct) || 0;
+            const lineTaxable = q * rate;
+            taxable += lineTaxable;
+            gst += (lineTaxable * taxPct) / 100;
+        }
+        return { taxable, gst, grand: taxable + gst };
+    }, [lines]);
+
     const filteredDocuments = useMemo(() => {
         const q = docSearch.trim().toLowerCase();
         return documents.filter((d) => {
@@ -365,8 +379,9 @@ export function DocumentsPanel({
             />
 
             {tab === 'create' && (
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-5 xl:grid-cols-12 items-start">
                     <form
+                        id="pro-doc-create-form"
                         onSubmit={(e) => {
                             e.preventDefault();
                             router.post(
@@ -384,9 +399,16 @@ export function DocumentsPanel({
                                 { preserveScroll: true, onSuccess: () => setTab('list') }
                             );
                         }}
-                        className={`${cardCls} space-y-3`}
+                        className={`${cardCls} xl:col-span-8 space-y-4`}
                     >
-                        <h2 className="text-sm font-bold text-slate-900">Create Quote, Order, Invoice, Bill or Note</h2>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                            <div>
+                                <h2 className="text-sm font-bold text-slate-900">Invoice &amp; Commercial Billing Studio</h2>
+                                <p className="text-xs text-slate-500">Create Tax Invoices, Quotes, Sales Orders, Purchase Bills &amp; Notes with live GST breakup</p>
+                            </div>
+                            <ErpBadge tone="indigo">{docForm.doc_type.replace('_', ' ')}</ErpBadge>
+                        </div>
+
                         <div className="grid gap-3 sm:grid-cols-3">
                             <ErpField label="Document Type" required>
                                 <select value={docForm.doc_type} onChange={(e) => setDocForm((p) => ({ ...p, doc_type: e.target.value }))} className={selectCls}>
@@ -413,98 +435,146 @@ export function DocumentsPanel({
                                 <input type="date" required value={docForm.doc_date} onChange={(e) => setDocForm((p) => ({ ...p, doc_date: e.target.value }))} className={inputCls} />
                             </ErpField>
                         </div>
-                        <div className="space-y-1.5 rounded-lg border border-slate-200 p-2">
-                            <div className="hidden grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:grid">
+
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                            <div className="hidden min-w-[680px] grid-cols-12 gap-2 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500 sm:grid">
                                 <div className="col-span-3">Catalog Item</div>
-                                <div className="col-span-4">Description</div>
-                                <div className="col-span-1">Qty</div>
-                                <div className="col-span-2">Rate ₹</div>
-                                <div className="col-span-2">GST %</div>
+                                <div className="col-span-3">Description</div>
+                                <div className="col-span-1">HSN</div>
+                                <div className="col-span-1 text-right">Qty</div>
+                                <div className="col-span-2 text-right">Rate ₹</div>
+                                <div className="col-span-1 text-right">GST%</div>
+                                <div className="col-span-1 text-right">Total</div>
                             </div>
-                            {lines.map((l, idx) => (
-                                <div key={idx} className="grid grid-cols-12 gap-1.5">
-                                    <select aria-label="Catalog Item" onChange={(e) => applyCatalogItem(idx, e.target.value)} className={`${selectCls} col-span-3`} defaultValue="">
-                                        <option value="">Item...</option>
-                                        {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
-                                    </select>
-                                    <input required aria-label="Description" placeholder="Description" value={l.description} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r)))} className={`${inputCls} col-span-4`} />
-                                    <input required aria-label="Qty" placeholder="Qty" value={l.quantity} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)))} className={`${inputCls} col-span-1`} />
-                                    <input required aria-label="Rate" placeholder="Rate" value={l.unit_price} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, unit_price: e.target.value } : r)))} className={`${inputCls} col-span-2`} />
-                                    <input required aria-label="GST Percent" placeholder="GST%" value={l.gst_rate_pct} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, gst_rate_pct: e.target.value } : r)))} className={`${inputCls} col-span-2`} />
-                                </div>
-                            ))}
+                            <div className="divide-y divide-slate-100 p-2 space-y-2">
+                                {lines.map((l, idx) => {
+                                    const rowTaxable = (Number(l.quantity) || 0) * (Number(l.unit_price) || 0);
+                                    const rowTotal = rowTaxable * (1 + (Number(l.gst_rate_pct) || 0) / 100);
+                                    return (
+                                        <div key={idx} className="grid grid-cols-2 gap-1.5 pt-1 first:pt-0 sm:min-w-[680px] sm:grid-cols-12 sm:items-center">
+                                            <select aria-label="Catalog Item" onChange={(e) => applyCatalogItem(idx, e.target.value)} className={`${selectCls} col-span-2 sm:col-span-3`} defaultValue="">
+                                                <option value="">Custom item...</option>
+                                                {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+                                            </select>
+                                            <input required aria-label="Description" placeholder="Description" value={l.description} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r)))} className={`${inputCls} col-span-2 sm:col-span-3`} />
+                                            <input aria-label="HSN" placeholder="HSN" value={l.hsn_sac} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, hsn_sac: e.target.value } : r)))} className={`${inputCls} sm:col-span-1`} />
+                                            <input required aria-label="Qty" type="number" step="0.01" placeholder="Qty" value={l.quantity} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)))} className={`${inputCls} text-right font-mono sm:col-span-1`} />
+                                            <input required aria-label="Rate" type="number" step="0.01" placeholder="Rate" value={l.unit_price} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, unit_price: e.target.value } : r)))} className={`${inputCls} text-right font-mono sm:col-span-2`} />
+                                            <div className="flex items-center gap-1 sm:col-span-1">
+                                                <input required aria-label="GST Percent" type="number" step="0.1" placeholder="18" value={l.gst_rate_pct} onChange={(e) => setLines((p) => p.map((r, i) => (i === idx ? { ...r, gst_rate_pct: e.target.value } : r)))} className={`${inputCls} px-1.5 text-right font-mono`} />
+                                            </div>
+                                            <div className="flex items-center justify-end gap-1.5 sm:col-span-1">
+                                                <span className="font-mono text-[11px] font-bold tabular-nums text-slate-800">₹{rowTotal.toFixed(0)}</span>
+                                                <button
+                                                    type="button"
+                                                    disabled={lines.length <= 1}
+                                                    onClick={() => lines.length > 1 && setLines((p) => p.filter((_, i) => i !== idx))}
+                                                    className="text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer"
+                                                    title="Remove item line"
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         </div>
+
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => setLines((p) => [...p, { description: '', quantity: '1', unit_price: '0', gst_rate_pct: '18', hsn_sac: '' }])}
-                                    className={btnOutlineCls}
-                                >
-                                    <Plus className="h-3.5 w-3.5" /> Add Line
-                                </button>
-                                <label className="flex items-center gap-1.5 font-medium text-slate-700">
-                                    <input type="checkbox" checked={docForm.post_immediately} onChange={(e) => setDocForm((p) => ({ ...p, post_immediately: e.target.checked }))} />
-                                    <span>Post to GL Immediately</span>
-                                </label>
-                            </div>
-                            <button type="submit" disabled={parties.length === 0} className={btnEmeraldCls}>
-                                Save Document
+                            <button
+                                type="button"
+                                onClick={() => setLines((p) => [...p, { description: '', quantity: '1', unit_price: '0', gst_rate_pct: '18', hsn_sac: '' }])}
+                                className={btnOutlineCls}
+                            >
+                                <Plus className="h-3.5 w-3.5" /> Add Line Item
                             </button>
+                            <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 cursor-pointer">
+                                <input type="checkbox" checked={docForm.post_immediately} onChange={(e) => setDocForm((p) => ({ ...p, post_immediately: e.target.checked }))} />
+                                <span>Post to General Ledger Immediately</span>
+                            </label>
                         </div>
                     </form>
 
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            router.post(
-                                '/settlements',
-                                {
-                                    company_id: companyId,
-                                    branch_id: branchId,
-                                    financial_year_id: fyId,
-                                    direction: settleForm.direction,
-                                    party_id: Number(settleForm.party_id || parties[0]?.id),
-                                    account_id: Number(settleForm.account_id || cashBankAccounts[0]?.id || accounts[0]?.id),
-                                    amount: settleForm.amount,
-                                    settlement_date: settleForm.settlement_date,
-                                },
-                                { preserveScroll: true, onSuccess: () => setSettleForm((p) => ({ ...p, amount: '' })) }
-                            );
-                        }}
-                        className={`${cardCls} space-y-3`}
-                    >
-                        <h2 className="text-sm font-bold text-slate-900">Bill-by-Bill FIFO Settlement (Receipt / Payment)</h2>
-                        <div className="grid grid-cols-2 gap-3">
-                            <ErpField label="Settlement Direction" required>
-                                <select value={settleForm.direction} onChange={(e) => setSettleForm((p) => ({ ...p, direction: e.target.value }))} className={selectCls}>
-                                    <option value="RECEIPT">Customer Receipt</option>
-                                    <option value="PAYMENT">Vendor Payment</option>
-                                </select>
-                            </ErpField>
-                            <ErpField label="Party" required>
-                                <select value={settleForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setSettleForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
-                                    {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                                </select>
-                            </ErpField>
-                            <ErpField label="Cash / Bank Account" required>
-                                <select value={settleForm.account_id} onChange={(e) => setSettleForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
-                                    {(cashBankAccounts.length ? cashBankAccounts : accounts).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                                </select>
-                            </ErpField>
-                            <ErpField label="Settlement Amount (₹)" required>
-                                <input type="number" step="0.01" required placeholder="0.00" value={settleForm.amount} onChange={(e) => setSettleForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
-                            </ErpField>
-                            <ErpField label="Settlement Date" required>
-                                <input type="date" required value={settleForm.settlement_date} onChange={(e) => setSettleForm((p) => ({ ...p, settlement_date: e.target.value }))} className={inputCls} />
-                            </ErpField>
-                            <div className="flex items-end">
-                                <button type="submit" disabled={parties.length === 0} className={`${btnIndigoCls} w-full`}>
-                                    Auto-Settle FIFO
-                                </button>
+                    <div className="xl:col-span-4 space-y-4">
+                        <div className="rounded-xl bg-slate-900 p-5 text-white shadow-sm space-y-3">
+                            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">Live Document Summary</div>
+                            <div className="space-y-1.5 text-xs">
+                                <div className="flex justify-between text-slate-300">
+                                    <span>Taxable Subtotal</span>
+                                    <span className="font-mono tabular-nums">₹{docTotals.taxable.toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between text-slate-300">
+                                    <span>Estimated GST</span>
+                                    <span className="font-mono tabular-nums">₹{docTotals.gst.toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between border-t border-white/10 pt-2 text-base font-extrabold text-emerald-400">
+                                    <span>Grand Total</span>
+                                    <span className="font-mono tabular-nums">₹{docTotals.grand.toFixed(2)}</span>
+                                </div>
                             </div>
+                            <button
+                                type="submit"
+                                form="pro-doc-create-form"
+                                disabled={parties.length === 0}
+                                className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+                            >
+                                Save Document
+                            </button>
                         </div>
-                    </form>
+
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post(
+                                    '/settlements',
+                                    {
+                                        company_id: companyId,
+                                        branch_id: branchId,
+                                        financial_year_id: fyId,
+                                        direction: settleForm.direction,
+                                        party_id: Number(settleForm.party_id || parties[0]?.id),
+                                        account_id: Number(settleForm.account_id || cashBankAccounts[0]?.id || accounts[0]?.id),
+                                        amount: settleForm.amount,
+                                        settlement_date: settleForm.settlement_date,
+                                    },
+                                    { preserveScroll: true, onSuccess: () => setSettleForm((p) => ({ ...p, amount: '' })) }
+                                );
+                            }}
+                            className={`${cardCls} space-y-3`}
+                        >
+                            <h2 className="text-sm font-bold text-slate-900">Quick Bill-by-Bill FIFO Settlement</h2>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <ErpField label="Direction" required>
+                                    <select value={settleForm.direction} onChange={(e) => setSettleForm((p) => ({ ...p, direction: e.target.value }))} className={selectCls}>
+                                        <option value="RECEIPT">Customer Receipt</option>
+                                        <option value="PAYMENT">Vendor Payment</option>
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Party" required>
+                                    <select value={settleForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setSettleForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
+                                        {parties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Cash / Bank" required>
+                                    <select value={settleForm.account_id} onChange={(e) => setSettleForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
+                                        {(cashBankAccounts.length ? cashBankAccounts : accounts).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                    </select>
+                                </ErpField>
+                                <ErpField label="Amount (₹)" required>
+                                    <input type="number" step="0.01" required placeholder="0.00" value={settleForm.amount} onChange={(e) => setSettleForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Date" required>
+                                    <input type="date" required value={settleForm.settlement_date} onChange={(e) => setSettleForm((p) => ({ ...p, settlement_date: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                                <div className="flex items-end">
+                                    <button type="submit" disabled={parties.length === 0} className={`${btnIndigoCls} w-full`}>
+                                        Auto-Settle FIFO
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             )}
 
@@ -821,7 +891,7 @@ export function AgingPanel({
     salesmanSummary?: any[];
 }) {
     const renderBuckets = (summary: any) => (
-        <div className="mt-2 grid grid-cols-5 gap-1.5 text-[11px]">
+        <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px] sm:grid-cols-5">
             <div className="rounded bg-slate-50 p-1.5"><div className="text-slate-400">Not Due</div><div className="font-mono font-bold">{fmtINR(summary?.not_due_minor ?? 0)}</div></div>
             <div className="rounded bg-slate-50 p-1.5"><div className="text-slate-400">0-30d</div><div className="font-mono font-bold">{fmtINR(summary?.['0_30_minor'] ?? 0)}</div></div>
             <div className="rounded bg-slate-50 p-1.5"><div className="text-slate-400">31-60d</div><div className="font-mono font-bold">{fmtINR(summary?.['31_60_minor'] ?? 0)}</div></div>
@@ -850,12 +920,13 @@ export function AgingPanel({
             </div>
 
             <div className={cardCls}>
-                <div className="mb-3 flex items-center justify-between">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-bold text-slate-900">MSME Section 43B(h) 45-Day Compliance Tracker</h2>
                     <span className="rounded bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
                         Overdue Exposure: {fmtINR(msmeCompliance?.total_msme_overdue_minor ?? 0)}
                     </span>
                 </div>
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                     <thead className="border-b text-slate-500">
                         <tr>
@@ -883,6 +954,7 @@ export function AgingPanel({
                         ))}
                     </tbody>
                 </table>
+                </div>
             </div>
 
             {salesmanRows.length > 0 && (

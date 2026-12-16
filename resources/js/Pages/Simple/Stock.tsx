@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, PlusCircle } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
-import SimpleNav from '../../Components/SimpleNav';
 import { getLabels } from '../../i18n/labels';
 import { fmtINR } from '../../lib/format';
 
@@ -59,20 +58,19 @@ export default function Stock({
     };
 
     return (
-        <AppShell>
-            <div className="space-y-6">
-                <SimpleNav />
+        <AppShell title={t.stockCheck}>
+            <div className="space-y-5">
                 <div className="flex items-center justify-between">
                     <Link
                         href="/simple"
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
                     >
-                        <ArrowLeft className="h-4 w-4" />
+                        <ArrowLeft className="h-3.5 w-3.5" />
                         <span>{t.backHome}</span>
                     </Link>
-                    <h1 className="text-xl font-extrabold text-slate-900">
-                        {t.stockCheck} ({fmtINR(stockSummary.total_valuation_minor)})
-                    </h1>
+                    <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-800">
+                        Valuation: {fmtINR(stockSummary.total_valuation_minor)}
+                    </span>
                 </div>
 
                 <div className="grid gap-6 lg:grid-cols-3">

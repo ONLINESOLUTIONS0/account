@@ -13,7 +13,6 @@ import {
     UserPlus,
 } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
-import SimpleNav from '../../Components/SimpleNav';
 import { getLabels } from '../../i18n/labels';
 import { buildWhatsAppShareUrl, fmtINR } from '../../lib/format';
 
@@ -88,24 +87,29 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
     };
 
     return (
-        <AppShell>
-            <div className="space-y-6">
-                <SimpleNav />
-
-                {/* Friendly Plain-Language Hero */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <AppShell title={tenant?.company?.name ?? 'Business Home'}>
+            <div className="space-y-5">
+                {/* Executive Simple Mode Banner */}
+                <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 p-5 text-white shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h1 className="text-2xl font-extrabold text-slate-900">{t.greeting}</h1>
-                            <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
+                        <div className="space-y-1">
+                            <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{t.greeting}</h1>
+                            <p className="text-xs text-slate-300">{t.subtitle}</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                                href="/simple/bill"
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xs hover:bg-emerald-400"
+                            >
+                                <FilePlus2 className="h-4 w-4" />
+                                <span>{t.createBill}</span>
+                            </Link>
                             <button
                                 type="button"
                                 onClick={() => setShowPartyQuick((v) => !v)}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
                             >
-                                <UserPlus className="h-4 w-4 text-emerald-600" />
+                                <UserPlus className="h-4 w-4 text-emerald-300" />
                                 <span>+ Add Customer / Vendor</span>
                             </button>
                         </div>
@@ -121,12 +125,12 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                                     },
                                 });
                             }}
-                            className="mt-3 grid gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 sm:grid-cols-5 text-xs"
+                            className="mt-4 grid gap-2 rounded-xl border border-white/15 bg-white/10 p-3 sm:grid-cols-5 text-xs text-slate-900"
                         >
                             <select
                                 value={quickParty.party_type}
                                 onChange={(e) => setQuickParty((p) => ({ ...p, party_type: e.target.value }))}
-                                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-semibold"
+                                className="rounded-lg bg-white px-2.5 py-2 font-semibold"
                             >
                                 <option value="CUSTOMER">Customer</option>
                                 <option value="VENDOR">Vendor / Supplier</option>
@@ -136,103 +140,108 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                                 placeholder="Name"
                                 value={quickParty.name}
                                 onChange={(e) => setQuickParty((p) => ({ ...p, name: e.target.value }))}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                                className="rounded-lg bg-white px-2.5 py-2"
                             />
                             <input
                                 placeholder="Phone"
                                 value={quickParty.phone}
                                 onChange={(e) => setQuickParty((p) => ({ ...p, phone: e.target.value }))}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                                className="rounded-lg bg-white px-2.5 py-2"
                             />
                             <input
                                 placeholder="GSTIN (optional)"
                                 value={quickParty.gstin}
                                 onChange={(e) => setQuickParty((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                                className="rounded-lg bg-white px-2.5 py-2"
                             />
                             <button
                                 type="submit"
-                                className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                className="rounded-lg bg-emerald-500 px-3 py-2 font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
                             >
                                 Save Party
                             </button>
                         </form>
                     )}
-                    <p className="mt-3 rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-800">
-                        {t.noJargonTip}
-                    </p>
                 </div>
 
-                {/* 4 Big Everyday Action Buttons */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {/* 4 Action Cards */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <Link
                         href="/simple/bill"
-                        className="group rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 p-5 transition hover:border-emerald-500 hover:bg-emerald-50"
+                        className="group flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-emerald-500 hover:shadow-sm"
                     >
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-white">
-                            <FilePlus2 className="h-6 w-6" />
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                            <FilePlus2 className="h-5 w-5" />
                         </div>
-                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.createBill}</h2>
-                        <p className="mt-1 text-xs text-slate-600">{t.createBillDesc}</p>
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-bold text-slate-900">{t.createBill}</h2>
+                            <p className="mt-0.5 text-xs text-slate-500">{t.createBillDesc}</p>
+                        </div>
                     </Link>
 
                     <Link
                         href="/simple/money-in"
-                        className="group rounded-2xl border-2 border-sky-200 bg-sky-50/70 p-5 transition hover:border-sky-500 hover:bg-sky-50"
+                        className="group flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-sky-500 hover:shadow-sm"
                     >
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-600 text-white">
-                            <ArrowDownLeft className="h-6 w-6" />
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white">
+                            <ArrowDownLeft className="h-5 w-5" />
                         </div>
-                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.moneyIn}</h2>
-                        <p className="mt-1 text-xs text-slate-600">{t.moneyInDesc}</p>
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-bold text-slate-900">{t.moneyIn}</h2>
+                            <p className="mt-0.5 text-xs text-slate-500">{t.moneyInDesc}</p>
+                        </div>
                     </Link>
 
                     <Link
                         href="/simple/money-out"
-                        className="group rounded-2xl border-2 border-amber-200 bg-amber-50/70 p-5 transition hover:border-amber-500 hover:bg-amber-50"
+                        className="group flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-amber-500 hover:shadow-sm"
                     >
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-600 text-white">
-                            <ArrowUpRight className="h-6 w-6" />
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-600 text-white">
+                            <ArrowUpRight className="h-5 w-5" />
                         </div>
-                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.moneyOut}</h2>
-                        <p className="mt-1 text-xs text-slate-600">{t.moneyOutDesc}</p>
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-bold text-slate-900">{t.moneyOut}</h2>
+                            <p className="mt-0.5 text-xs text-slate-500">{t.moneyOutDesc}</p>
+                        </div>
                     </Link>
 
                     <Link
                         href="/simple/stock"
-                        className="group rounded-2xl border-2 border-violet-200 bg-violet-50/70 p-5 transition hover:border-violet-500 hover:bg-violet-50"
+                        className="group flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-violet-500 hover:shadow-sm"
                     >
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-600 text-white">
-                            <Boxes className="h-6 w-6" />
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white">
+                            <Boxes className="h-5 w-5" />
                         </div>
-                        <h2 className="mt-3 text-lg font-bold text-slate-900">{t.stockCheck}</h2>
-                        <p className="mt-1 text-xs text-slate-600">{t.stockCheckDesc}</p>
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-bold text-slate-900">{t.stockCheck}</h2>
+                            <p className="mt-0.5 text-xs text-slate-500">{t.stockCheckDesc}</p>
+                        </div>
                     </Link>
                 </div>
 
-                {/* 4 Plain-Language KPI Summary Cards */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                {/* 4 Financial KPIs */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
                         <div className="text-xs font-semibold text-slate-500">{t.toReceive}</div>
-                        <div className="mt-1 text-2xl font-extrabold text-emerald-700">
+                        <div className="mt-1.5 font-mono text-2xl font-extrabold tabular-nums text-emerald-700">
                             {fmtINR(summary.to_receive_minor)}
                         </div>
                     </div>
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
                         <div className="text-xs font-semibold text-slate-500">{t.toPay}</div>
-                        <div className="mt-1 text-2xl font-extrabold text-rose-700">
+                        <div className="mt-1.5 font-mono text-2xl font-extrabold tabular-nums text-rose-700">
                             {fmtINR(summary.to_pay_minor)}
                         </div>
                     </div>
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
                         <div className="text-xs font-semibold text-slate-500">{t.cashAndBank}</div>
-                        <div className="mt-1 text-2xl font-extrabold text-slate-900">
+                        <div className="mt-1.5 font-mono text-2xl font-extrabold tabular-nums text-slate-900">
                             {fmtINR(summary.cash_and_bank_minor)}
                         </div>
                     </div>
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
                         <div className="text-xs font-semibold text-slate-500">{t.monthSales}</div>
-                        <div className="mt-1 text-2xl font-extrabold text-indigo-700">
+                        <div className="mt-1.5 font-mono text-2xl font-extrabold tabular-nums text-indigo-700">
                             {fmtINR(summary.month_sales_minor)}
                         </div>
                     </div>

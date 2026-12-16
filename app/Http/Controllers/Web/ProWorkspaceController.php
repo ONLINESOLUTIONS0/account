@@ -156,11 +156,13 @@ final class ProWorkspaceController extends Controller
                 ->get();
         }
 
-        if ($activeSection === 'documents') {
-            $props['assetCategories'] = FixedAssetCategory::query()->where('company_id', $company->id)->orderBy('code')->get();
+        if (in_array($activeSection, ['overview', 'documents'], true)) {
+            if ($activeSection === 'documents') {
+                $props['assetCategories'] = FixedAssetCategory::query()->where('company_id', $company->id)->orderBy('code')->get();
+                $props['udfs'] = CustomFieldDefinition::query()->where('company_id', $company->id)->orderBy('display_order')->get();
+                $props['attachments'] = DocumentAttachment::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+            }
             $props['bankAccounts'] = $banking->listBankAccounts($company->id);
-            $props['udfs'] = CustomFieldDefinition::query()->where('company_id', $company->id)->orderBy('display_order')->get();
-            $props['attachments'] = DocumentAttachment::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
         }
 
         $closingStockMinor = null;
@@ -209,7 +211,7 @@ final class ProWorkspaceController extends Controller
             $props['comparativePnl'] = $otherFy ? $reports->getComparativeProfitAndLoss($company->id, $fy->id, $otherFy->id, $stockVal, $stockVal) : null;
         }
 
-        if ($activeSection === 'daybook' || $activeSection === 'voucher') {
+        if (in_array($activeSection, ['overview', 'daybook', 'voucher'], true)) {
             $props['dayBook'] = $reports->getDayBook($company->id, $fy->id);
         }
 
@@ -223,11 +225,13 @@ final class ProWorkspaceController extends Controller
             $props['budgetVariances'] = $budgets->map(fn ($b) => $reports->getBudgetVariance($company->id, $b->id))->values();
         }
 
-        if ($activeSection === 'aging') {
+        if (in_array($activeSection, ['overview', 'aging'], true)) {
             $props['arAging'] = $settlements->getAgingReport($company->id, 'CUSTOMER');
             $props['apAging'] = $settlements->getAgingReport($company->id, 'VENDOR');
             $props['msmeCompliance'] = $settlements->getMsmePayablesCompliance($company->id);
-            $props['salesmanSummary'] = $settlements->getSalesmanRouteSummary($company->id, $fy->id);
+            if ($activeSection === 'aging') {
+                $props['salesmanSummary'] = $settlements->getSalesmanRouteSummary($company->id, $fy->id);
+            }
         }
 
         if ($activeSection === 'tax') {
