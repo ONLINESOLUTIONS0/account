@@ -26,6 +26,8 @@ export interface SharedProps extends Record<string, unknown> {
         activeBranch: { id: number; code: string; name: string; gstin?: string; state_code: string } | null;
         activeFy: { id: number; code: string; start_date: string; end_date: string; is_closed: boolean } | null;
         companies: Array<{ id: number; code: string; name: string }>;
+        branches?: Array<{ id: number; code: string; name: string; state_code?: string }>;
+        financialYears?: Array<{ id: number; code: string; start_date: string; end_date: string; is_closed: boolean; is_active: boolean }>;
     } | null;
     flash?: { success?: string | null; error?: string | null };
     errors?: Record<string, string>;
@@ -145,10 +147,42 @@ export default function AppShell({
                             </select>
                         )}
 
-                        {tenant?.activeFy && (
-                            <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 md:inline-block">
-                                FY {tenant.activeFy.code}
-                            </span>
+                        {tenant?.branches && tenant.branches.length > 0 && (
+                            <select
+                                aria-label="Active Branch"
+                                value={tenant.activeBranch?.id ?? ''}
+                                onChange={(e) => router.post('/branches/switch', { branch_id: Number(e.target.value) })}
+                                className="hidden rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
+                            >
+                                {tenant.branches.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                        {b.code} · {b.name}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+
+                        {tenant?.financialYears && tenant.financialYears.length > 0 ? (
+                            <select
+                                aria-label="Active Financial Year"
+                                value={tenant.activeFy?.id ?? ''}
+                                onChange={(e) =>
+                                    router.post('/financial-years/switch', { financial_year_id: Number(e.target.value) })
+                                }
+                                className="hidden rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
+                            >
+                                {tenant.financialYears.map((fy) => (
+                                    <option key={fy.id} value={fy.id}>
+                                        FY {fy.code}{fy.is_closed ? ' (Closed)' : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : (
+                            tenant?.activeFy && (
+                                <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 md:inline-block">
+                                    FY {tenant.activeFy.code}
+                                </span>
+                            )
                         )}
                     </div>
 

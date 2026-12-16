@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Web;
 
 use App\Domains\Accounting\Models\Account;
 use App\Domains\Accounting\Models\AccountGroup;
+use App\Domains\Accounting\Models\CostCentre;
+use App\Domains\Accounting\Models\LedgerEntry;
 use App\Domains\Accounting\Models\RevenueSchedule;
 use App\Domains\Accounting\Services\FinancialReportService;
 use App\Domains\Assets\Services\DepreciationService;
@@ -45,6 +47,7 @@ use App\Domains\Inventory\Models\MrpRun;
 use App\Domains\Inventory\Models\PosInvoice;
 use App\Domains\Inventory\Models\PosSession;
 use App\Domains\Inventory\Models\SalesRoute;
+use App\Domains\Inventory\Models\StockCostLot;
 use App\Domains\Inventory\Models\TradeScheme;
 use App\Domains\Inventory\Models\Unit;
 use App\Domains\Inventory\Models\WarehouseBin;
@@ -54,7 +57,9 @@ use App\Domains\Parties\Models\Party;
 use App\Domains\Parties\Services\BillSettlementService;
 use App\Domains\Payroll\Services\PayrollRunService;
 use App\Domains\Taxation\Models\EinvoiceRecord;
+use App\Domains\Taxation\Models\EwayBill;
 use App\Domains\Taxation\Models\Gstr2bEntry;
+use App\Domains\Taxation\Models\TdsSection;
 use App\Domains\Taxation\Services\GstReturnService;
 use App\Domains\Taxation\Services\TdsTcsService;
 use App\Http\Controllers\Controller;
@@ -109,19 +114,24 @@ final class ProWorkspaceController extends Controller
             'company' => $company,
             'activeBranch' => $branch,
             'activeFy' => $fy,
+            'branches' => $company->branches,
         ];
 
         // Core lightweight lookups needed across keyboard palette / forms
-        if (in_array($activeSection, ['overview', 'voucher', 'coa', 'documents', 'parties', 'banking', 'assets', 'payroll', 'consolidation'], true)) {
+        if (in_array($activeSection, ['overview', 'voucher', 'coa', 'documents', 'parties', 'banking', 'assets', 'payroll', 'consolidation', 'enterprise'], true)) {
             $props['accounts'] = Account::query()->where('company_id', $company->id)->with('group')->orderBy('code')->get();
             $props['groups'] = AccountGroup::query()->where('company_id', $company->id)->orderBy('display_order')->get();
         }
 
-        if (in_array($activeSection, ['overview', 'parties', 'documents', 'aging', 'banking'], true)) {
+        if (in_array($activeSection, ['overview', 'voucher'], true)) {
+            $props['costCentres'] = CostCentre::query()->where('company_id', $company->id)->where('is_active', true)->orderBy('name')->get();
+        }
+
+        if (in_array($activeSection, ['overview', 'parties', 'documents', 'aging', 'banking', 'tax', 'distribution'], true)) {
             $props['parties'] = Party::query()->where('company_id', $company->id)->with('account')->orderBy('code')->get();
         }
 
-        if (in_array($activeSection, ['overview', 'documents', 'tax'], true)) {
+        if (in_array($activeSection, ['overview', 'documents', 'tax', 'intelligence', 'enterprise'], true)) {
             $props['documents'] = CommercialDocument::query()
                 ->where('company_id', $company->id)
                 ->with(['party', 'lines'])
@@ -174,23 +184,69 @@ final class ProWorkspaceController extends Controller
         if ($activeSection === 'tax') {
             $fyStart = $fy->start_date->format('Y-m-d');
             $fyEnd = $fy->end_date->format('Y-m-d');
-            $props['gstr1'] = $gst->generateGstr1($company->id, $branch->id, $fyStart, $fyEnd, '042026');
-            $props['gstr3b'] = $gst->generateGstr3b($company->id, $branch->id, $fyStart, $fyEnd, '042026');
+            $defaultPeriod = $fy->start_date->format('mY');
+            $returnPeriod = preg_replace('/[^0-9]/', '', (string) $request->query('return_period', $defaultPeriod)) ?: $defaultPeriod;
+            $quarterInput = strtoupper(trim((string) $request->query('quarter', 'Q1')));
+            $quarter = in_array($quarterInput, ['Q1', 'Q2', 'Q3', 'Q4'], true) ? $quarterInput : 'Q1';
+            $fromDate = (string) ($request->query('from_date') ?: $fyStart);
+            $toDate = (string) ($request->query('to_date') ?: $fyEnd);
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $fromDate)) {
+                $fromDate = $fyStart;
+            }
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $toDate)) {
+                $toDate = $fyEnd;
+            }
+            $props['taxFilters'] = [
+                'return_period' => $returnPeriod,
+                'quarter' => $quarter,
+                'from_date' => $fromDate,
+                'to_date' => $toDate,
+            ];
+            $props['gstr1'] = $gst->generateGstr1($company->id, $branch->id, $fromDate, $toDate, $returnPeriod);
+            $props['gstr3b'] = $gst->generateGstr3b($company->id, $branch->id, $fromDate, $toDate, $returnPeriod);
             $props['gstr2bEntries'] = Gstr2bEntry::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
             $props['einvoices'] = EinvoiceRecord::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
-            $props['form26q'] = $tds->generateForm26qSummary($company->id, $fy->id, 'Q1');
+            $props['ewayBills'] = EwayBill::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+            $props['form26q'] = $tds->generateForm26qSummary($company->id, $fy->id, $quarter);
             $props['clause44'] = $tds->getTaxAuditClause44Report($company->id, $fy->id);
+            $props['tdsSections'] = TdsSection::query()->where('company_id', $company->id)->where('is_active', true)->orderBy('section_code')->get();
+            $props['bankAccounts'] = $banking->listBankAccounts($company->id);
             $props['imsActions'] = ImsInvoiceAction::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
             $props['outboundMessages'] = OutboundMessage::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
         }
 
         if ($activeSection === 'banking') {
             $bankAccounts = $banking->listBankAccounts($company->id);
-            $primaryBankId = $bankAccounts[0]['id'] ?? null;
+            $requestedBankId = (int) $request->query('bank_account_id', 0);
+            $selectedBank = collect($bankAccounts)->firstWhere('id', $requestedBankId) ?? ($bankAccounts[0] ?? null);
+            $primaryBankId = $selectedBank['id'] ?? null;
             $props['bankAccounts'] = $bankAccounts;
+            $props['selectedBankAccountId'] = $primaryBankId;
             $props['brsReport'] = $primaryBankId ? $brs->getBrsReport($company->id, (int) $primaryBankId) : null;
             $props['bankStatementLines'] = $primaryBankId
-                ? BankStatementLine::query()->where('bank_account_id', $primaryBankId)->orderByDesc('txn_date')->orderByDesc('id')->limit(30)->get()
+                ? BankStatementLine::query()->where('bank_account_id', $primaryBankId)->orderByDesc('txn_date')->orderByDesc('id')->limit(50)->get()
+                : [];
+            $props['recentLedgerEntries'] = ($selectedBank && ! empty($selectedBank['account_id']))
+                ? LedgerEntry::query()
+                    ->where('ledger_entries.company_id', $company->id)
+                    ->where('ledger_entries.account_id', (int) $selectedBank['account_id'])
+                    ->whereNotIn('ledger_entries.id', BankStatementLine::query()
+                        ->where('company_id', $company->id)
+                        ->whereNotNull('matched_ledger_entry_id')
+                        ->select('matched_ledger_entry_id'))
+                    ->join('vouchers', 'vouchers.id', '=', 'ledger_entries.voucher_id')
+                    ->where('vouchers.status', 'POSTED')
+                    ->orderByDesc('vouchers.voucher_date')
+                    ->orderByDesc('ledger_entries.id')
+                    ->limit(50)
+                    ->get([
+                        'ledger_entries.id',
+                        'ledger_entries.account_id',
+                        'ledger_entries.entry_type',
+                        'ledger_entries.base_amount_minor',
+                        'vouchers.voucher_no',
+                        'vouchers.voucher_date',
+                    ])
                 : [];
             $props['bankMappers'] = BankStatementMapper::query()->where('company_id', $company->id)->orderBy('id')->get();
             $props['chequeBooks'] = ChequeBook::query()->where('company_id', $company->id)->orderBy('id')->get();
@@ -198,6 +254,15 @@ final class ProWorkspaceController extends Controller
             $props['upiRequests'] = UpiPaymentRequest::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
             $props['fxSummary'] = $fx->getFxSummaryReport($company->id);
             $props['aaConsents'] = AaConsent::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
+        }
+
+        if (in_array($activeSection, ['distribution', 'consolidation'], true)) {
+            $props['stockLots'] = StockCostLot::query()
+                ->where('company_id', $company->id)
+                ->where('is_exhausted', false)
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get();
         }
 
         if ($activeSection === 'distribution') {
@@ -210,6 +275,7 @@ final class ProWorkspaceController extends Controller
             $props['aiOcrDocuments'] = AiOcrDocument::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
             $props['aiAnomalyAlerts'] = AiAnomalyAlert::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
             $props['cashForecast'] = $intelligence->forecastCashFlow13Weeks($company->id);
+            $props['bankAccounts'] = $banking->listBankAccounts($company->id);
             $props['imsActions'] = ImsInvoiceAction::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
             $props['aaConsents'] = AaConsent::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
             $props['outboundMessages'] = OutboundMessage::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
@@ -221,9 +287,13 @@ final class ProWorkspaceController extends Controller
                 ->with('members.company')
                 ->orderBy('id')
                 ->get();
+            $requestedGroupId = (int) $request->query('group_id', 0);
+            $selectedGroup = $groupsList->firstWhere('id', $requestedGroupId) ?? $groupsList->first();
+            $props['allCompanies'] = $resolved['companies']->map(fn ($c) => ['id' => $c->id, 'code' => $c->code, 'name' => $c->name])->values();
             $props['companyGroups'] = $groupsList;
-            $props['consolidatedReport'] = $groupsList->isNotEmpty()
-                ? $consolidation->getConsolidatedStatements((int) $groupsList->first()->id, $fy->code)
+            $props['selectedGroupId'] = $selectedGroup?->id;
+            $props['consolidatedReport'] = $selectedGroup
+                ? $consolidation->getConsolidatedStatements((int) $selectedGroup->id, $fy->code)
                 : null;
             $props['revenueSchedules'] = RevenueSchedule::query()->where('company_id', $company->id)->with('lines')->orderByDesc('id')->limit(15)->get();
             $props['landedCostVouchers'] = LandedCostVoucher::query()->where('company_id', $company->id)->with('items')->orderByDesc('id')->limit(15)->get();
@@ -237,6 +307,7 @@ final class ProWorkspaceController extends Controller
 
         if ($activeSection === 'payroll') {
             $props['payrollSummary'] = $payroll->getPayrollSummaryReport($company->id);
+            $props['bankAccounts'] = $banking->listBankAccounts($company->id);
         }
 
         if (in_array($activeSection, ['overview', 'audit', 'enterprise'], true)) {

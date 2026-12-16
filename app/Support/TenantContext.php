@@ -10,6 +10,7 @@ use App\Domains\Organization\Models\CompanyUser;
 use App\Domains\Organization\Models\FinancialYear;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /**
  * Resolves the authenticated user's active tenant company, branch, financial year,
@@ -23,7 +24,7 @@ final class TenantContext
      *   branch: Branch|null,
      *   fy: FinancialYear|null,
      *   membership: CompanyUser|null,
-     *   companies: \Illuminate\Support\Collection<int, Company>,
+     *   companies: Collection<int, Company>,
      *   ui_mode: string,
      *   locale: string
      * }
@@ -81,7 +82,7 @@ final class TenantContext
             ->where('is_active', true)
             ->first();
 
-        $requestedBranchId = (int) ($request->input('branch_id') ?? $request->query('branch_id') ?? 0);
+        $requestedBranchId = (int) ($request->input('branch_id') ?? $request->query('branch_id') ?? ($request->hasSession() ? $request->session()->get('active_branch_id') : null) ?? 0);
         $branch = $requestedBranchId > 0
             ? $company->branches->firstWhere('id', $requestedBranchId)
             : null;
@@ -90,7 +91,11 @@ final class TenantContext
         }
         $branch = $branch ?? $company->branches->first();
 
-        $fy = $company->financialYears->firstWhere('is_active', true) ?? $company->financialYears->first();
+        $requestedFyId = (int) ($request->input('financial_year_id') ?? $request->query('financial_year_id') ?? ($request->hasSession() ? $request->session()->get('active_fy_id') : null) ?? 0);
+        $fy = $requestedFyId > 0
+            ? $company->financialYears->firstWhere('id', $requestedFyId)
+            : null;
+        $fy = $fy ?? $company->financialYears->firstWhere('is_active', true) ?? $company->financialYears->first();
 
         $uiMode = strtoupper((string) ($membership?->ui_mode_override ?? $user->ui_mode ?? 'SIMPLE'));
         if (! in_array($uiMode, ['SIMPLE', 'PRO'], true)) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\NextGenWebController;
+use App\Http\Controllers\Web\ProActionsController;
 use App\Http\Controllers\Web\ProWorkspaceController;
 use App\Http\Controllers\Web\SimpleModeController;
 use Illuminate\Support\Facades\Route;
@@ -20,6 +21,8 @@ Route::middleware(['auth'])->group(function (): void {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/preferences', [AuthController::class, 'updatePreferences'])->name('preferences.update');
     Route::post('/companies/switch', [AuthController::class, 'switchCompany'])->name('companies.switch');
+    Route::post('/branches/switch', [AuthController::class, 'switchBranch'])->name('branches.switch');
+    Route::post('/financial-years/switch', [AuthController::class, 'switchFinancialYear'])->name('financial_years.switch');
 });
 
 // Tenant-Scoped & RBAC-Protected Application Routes
@@ -97,4 +100,43 @@ Route::middleware(['auth', 'company.scope'])->group(function (): void {
     Route::post('/enterprise/udfs', [DashboardController::class, 'storeUdf'])->middleware('rbac:udfs.manage')->name('enterprise.udfs.store');
     Route::post('/enterprise/imports/tally-xml', [DashboardController::class, 'importTallyXml'])->middleware('rbac:imports.manage')->name('enterprise.imports.tally_xml');
     Route::post('/enterprise/dpdp/pseudonymize', [DashboardController::class, 'pseudonymizeDpdp'])->middleware('rbac:dpdp.manage')->name('enterprise.dpdp.pseudonymize');
+
+    Route::post('/pro/consolidation/members', [NextGenWebController::class, 'addGroupMember'])->middleware('rbac:accounts.manage')->name('pro.consolidation.members.store');
+    Route::post('/pro/distribution/assign-lot', [NextGenWebController::class, 'assignLotBin'])->middleware('rbac:inventory.manage')->name('pro.distribution.assign_lot');
+    Route::post('/pro/distribution/fefo-pick', [NextGenWebController::class, 'fefoPick'])->middleware('rbac:inventory.view')->name('pro.distribution.fefo_pick');
+    Route::post('/pro/distribution/visits', [NextGenWebController::class, 'recordVisit'])->middleware('rbac:parties.manage')->name('pro.distribution.visits.store');
+    Route::post('/pro/intelligence/three-way-match', [NextGenWebController::class, 'threeWayMatch'])->middleware('rbac:documents.create')->name('pro.intelligence.three_way_match');
+    Route::post('/pro/intelligence/aa-consent', [NextGenWebController::class, 'createAaConsent'])->middleware('rbac:banking.manage')->name('pro.intelligence.aa_consent.store');
+    Route::post('/pro/intelligence/aa-consent/{consentId}/activate', [NextGenWebController::class, 'activateAaConsent'])->middleware('rbac:banking.manage')->name('pro.intelligence.aa_consent.activate');
+    Route::post('/pro/intelligence/send-message', [NextGenWebController::class, 'sendOutboundMessage'])->middleware('rbac:documents.create')->name('pro.intelligence.send_message');
+    Route::post('/pro/erp/landed-cost', [NextGenWebController::class, 'applyLandedCost'])->middleware('rbac:inventory.manage')->name('pro.erp.landed_cost.store');
+
+    Route::get('/pro/reports/ledger/{accountId}', [ProActionsController::class, 'ledgerStatement'])->middleware('rbac:reports.view')->name('pro.reports.ledger');
+    Route::post('/parties/{partyId}/portal-token', [ProActionsController::class, 'issuePartyPortalToken'])->middleware('rbac:parties.manage')->name('parties.portal_token');
+    Route::post('/documents/{documentId}/post', [ProActionsController::class, 'postDocument'])->middleware('rbac:documents.create')->name('documents.post');
+    Route::get('/documents/{documentId}/print', [ProActionsController::class, 'printDocument'])->middleware('rbac:documents.view')->name('documents.print');
+    Route::post('/documents/{documentId}/ewaybill', [ProActionsController::class, 'generateEwayBill'])->middleware('rbac:tax.manage')->name('documents.ewaybill');
+    Route::get('/tax/export/{type}', [ProActionsController::class, 'exportTaxReturn'])->middleware('rbac:tax.view')->name('tax.export');
+    Route::post('/tax/gstr2b/import', [ProActionsController::class, 'importGstr2b'])->middleware('rbac:tax.manage')->name('tax.gstr2b.import');
+    Route::post('/tax/gstr2b/reconcile', [ProActionsController::class, 'reconcileGstr2b'])->middleware('rbac:tax.manage')->name('tax.gstr2b.reconcile');
+    Route::post('/tax/tds/deduct', [ProActionsController::class, 'deductTds'])->middleware('rbac:tax.manage')->name('tax.tds.deduct');
+    Route::post('/tax/tds/challan', [ProActionsController::class, 'payTdsChallan'])->middleware('rbac:tax.manage')->name('tax.tds.challan');
+    Route::post('/bank/accounts', [ProActionsController::class, 'registerBankAccount'])->middleware('rbac:banking.manage')->name('bank.accounts.store');
+    Route::post('/bank/statements/import', [ProActionsController::class, 'importBankStatement'])->middleware('rbac:banking.manage')->name('bank.statements.import');
+    Route::post('/bank/lines/{lineId}/match', [ProActionsController::class, 'manualMatchBankLine'])->middleware('rbac:banking.manage')->name('bank.lines.match');
+    Route::post('/bank/lines/{lineId}/unmatch', [ProActionsController::class, 'unmatchBankLine'])->middleware('rbac:banking.manage')->name('bank.lines.unmatch');
+    Route::post('/cheques/{chequeId}/bounce', [ProActionsController::class, 'bounceCheque'])->middleware('rbac:banking.manage')->name('cheques.bounce');
+    Route::post('/fixed-assets/seed-categories', [ProActionsController::class, 'seedAssetCategories'])->middleware('rbac:assets.manage')->name('fixed_assets.seed_categories');
+    Route::post('/fixed-assets/{assetId}/transfer', [ProActionsController::class, 'transferAsset'])->middleware('rbac:assets.manage')->name('fixed_assets.transfer');
+    Route::post('/payroll/seed-payheads', [ProActionsController::class, 'seedPayHeads'])->middleware('rbac:payroll.prepare')->name('payroll.seed_payheads');
+    Route::post('/payroll/attendance', [ProActionsController::class, 'recordAttendance'])->middleware('rbac:payroll.prepare')->name('payroll.attendance');
+    Route::post('/payroll/remit', [ProActionsController::class, 'remitPayrollStatutory'])->middleware('rbac:payroll.pay')->name('payroll.remit');
+    Route::post('/enterprise/roles/seed', [ProActionsController::class, 'seedRoles'])->middleware('rbac:rbac.manage')->name('enterprise.roles.seed');
+    Route::post('/enterprise/roles/assign', [ProActionsController::class, 'assignRole'])->middleware('rbac:rbac.manage')->name('enterprise.roles.assign');
+    Route::post('/enterprise/approval-rules', [ProActionsController::class, 'addApprovalRule'])->middleware('rbac:rbac.manage')->name('enterprise.approval_rules.store');
+    Route::post('/enterprise/webhooks', [ProActionsController::class, 'registerWebhook'])->middleware('rbac:rbac.manage')->name('enterprise.webhooks.store');
+    Route::post('/enterprise/print-templates', [ProActionsController::class, 'savePrintTemplate'])->middleware('rbac:udfs.manage')->name('enterprise.print_templates.store');
+    Route::post('/enterprise/imports/parties-csv', [ProActionsController::class, 'importPartiesCsv'])->middleware('rbac:imports.manage')->name('enterprise.imports.parties_csv');
+    Route::post('/enterprise/backups/{backupId}/verify', [ProActionsController::class, 'verifyBackup'])->middleware('rbac:backups.manage')->name('enterprise.backups.verify');
+    Route::get('/enterprise/backups/{backupId}/download', [ProActionsController::class, 'downloadBackup'])->middleware('rbac:backups.view')->name('enterprise.backups.download');
 });

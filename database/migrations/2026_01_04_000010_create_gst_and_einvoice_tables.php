@@ -59,7 +59,7 @@ return new class extends Migration
             $table->foreignId('document_id')->unique()->constrained('commercial_documents')->restrictOnDelete();
             $table->char('irn', 64)->unique();
             $table->string('ack_no', 32);
-            $table->timestamp('ack_date');
+            $table->timestamp('ack_date')->useCurrent();
             $table->text('signed_qr_code');
             $table->json('nic_payload_json');
             $table->enum('status', ['GENERATED', 'CANCELLED'])->default('GENERATED');
@@ -73,8 +73,8 @@ return new class extends Migration
             $table->foreignId('company_id')->constrained('companies')->restrictOnDelete();
             $table->foreignId('document_id')->constrained('commercial_documents')->restrictOnDelete();
             $table->string('ewb_no', 32)->unique();
-            $table->timestamp('ewb_date');
-            $table->timestamp('valid_until');
+            $table->timestamp('ewb_date')->useCurrent();
+            $table->timestamp('valid_until')->nullable();
             $table->enum('transport_mode', ['ROAD', 'RAIL', 'AIR', 'SHIP'])->default('ROAD');
             $table->string('transporter_id', 20)->nullable();
             $table->string('transporter_name', 150)->nullable();

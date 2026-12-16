@@ -11,9 +11,11 @@ use App\Domains\Integrations\Services\DpiAndMessagingService;
 use App\Domains\Intelligence\Services\FinanceIntelligenceService;
 use App\Domains\Inventory\Services\DistributionAndSchemeService;
 use App\Domains\Inventory\Services\LandedCostAndMrpService;
+use App\Domains\Organization\Models\CompanyUser;
 use App\Http\Controllers\Controller;
 use App\Support\Money;
 use App\Support\TenantContext;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -242,8 +244,247 @@ final class NextGenWebController extends Controller
         return back()->with('flash', "Consolidation Group {$group->name} created with active entity as Parent.");
     }
 
-    public function postIntercompany(Request $request, ConsolidationService $consol): RedirectResponse
+    public function assignLotBin(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): RedirectResponse
     {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'lot_id' => ['required', 'integer'],
+            'bin_id' => ['required', 'integer'],
+        ]);
+
+        try {
+            $lot = $dist->assignLotToBin($company->id, (int) $data['lot_id'], (int) $data['bin_id']);
+
+            return back()->with('flash', "Stock lot #{$lot->id} assigned to bin.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['distribution' => $e->getMessage()]);
+        }
+    }
+
+    public function fefoPick(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): JsonResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'godown_id' => ['required', 'integer'],
+            'item_id' => ['required', 'integer'],
+            'qty' => ['required', 'numeric', 'gt:0'],
+        ]);
+
+        $plan = $dist->suggestFefoPick(
+            companyId: $company->id,
+            godownId: (int) $data['godown_id'],
+            itemId: (int) $data['item_id'],
+            requiredQty: (string) $data['qty'],
+        );
+
+        return response()->json(['data' => $plan]);
+    }
+
+    public function recordVisit(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'sales_route_id' => ['required', 'integer'],
+            'party_id' => ['required', 'integer'],
+            'visit_date' => ['required', 'date_format:Y-m-d'],
+            'order_amount' => ['nullable', 'string'],
+            'collection_amount' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:250'],
+        ]);
+
+        try {
+            $visit = $dist->recordRouteVisit(
+                companyId: $company->id,
+                routeId: (int) $data['sales_route_id'],
+                partyId: (int) $data['party_id'],
+                visitDate: $data['visit_date'],
+                orderAmountMinor: Money::toMinor((string) ($data['order_amount'] ?? '0')),
+                collectionMinor: Money::toMinor((string) ($data['collection_amount'] ?? '0')),
+                notes: $data['notes'] ?? null,
+            );
+
+            return back()->with('flash', "Salesman visit #{$visit->id} logged.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['distribution' => $e->getMessage()]);
+        }
+    }
+
+    public function threeWayMatch(Request $request, TenantContext $ctx, FinanceIntelligenceService $intelligence): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'document_id' => ['required', 'integer'],
+        ]);
+
+        try {
+            $result = $intelligence->verifyThreeWayMatch($company->id, (int) $data['document_id']);
+            $status = $result['match_status'] ?? ($result['status'] ?? 'VERIFIED');
+
+            return back()->with('flash', "3-Way Match ({$status}) completed for document #{$data['document_id']}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['intelligence' => $e->getMessage()]);
+        }
+    }
+
+    public function createAaConsent(Request $request, TenantContext $ctx, DpiAndMessagingService $dpi): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'bank_account_id' => ['required', 'integer'],
+            'fip_id' => ['required', 'string', 'max:60'],
+            'date_from' => ['required', 'date_format:Y-m-d'],
+            'date_to' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        try {
+            $consent = $dpi->createAaConsent(
+                companyId: $company->id,
+                bankAccountId: (int) $data['bank_account_id'],
+                fipId: $data['fip_id'],
+                dateFrom: $data['date_from'],
+                dateTo: $data['date_to'],
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "AA Consent {$consent->consent_handle} created ({$consent->status}).");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['intelligence' => $e->getMessage()]);
+        }
+    }
+
+    public function activateAaConsent(Request $request, TenantContext $ctx, DpiAndMessagingService $dpi, int $consentId): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        try {
+            $consent = $dpi->activateAaConsent($company->id, $consentId);
+
+            return back()->with('flash', "AA Consent {$consent->consent_handle} activated.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['intelligence' => $e->getMessage()]);
+        }
+    }
+
+    public function sendOutboundMessage(Request $request, TenantContext $ctx, DpiAndMessagingService $dpi): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'channel' => ['required', 'in:WHATSAPP,SMS,EMAIL'],
+            'recipient' => ['required', 'string', 'max:160'],
+            'template_code' => ['required', 'string', 'max:80'],
+            'message_text' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $msg = $dpi->sendOutboundMessage(
+            companyId: $company->id,
+            channel: $data['channel'],
+            recipient: $data['recipient'],
+            templateCode: $data['template_code'],
+            payload: ['message' => $data['message_text']],
+        );
+
+        return back()->with('flash', "{$msg->channel} message queued to {$msg->recipient}.");
+    }
+
+    public function addGroupMember(Request $request, TenantContext $ctx, ConsolidationService $consol): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'group_id' => ['required', 'integer'],
+            'company_id' => ['required', 'integer'],
+            'role' => ['required', 'in:PARENT,SUBSIDIARY,ASSOCIATE'],
+            'ownership_bps' => ['nullable', 'integer', 'min:1', 'max:10000'],
+        ]);
+
+        $user = $request->user();
+        $targetCompanyId = (int) $data['company_id'];
+        $allowedTarget = $user && ($user->is_super_admin || CompanyUser::query()
+            ->where('company_id', $targetCompanyId)
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->exists());
+        abort_unless($allowedTarget, 403);
+
+        try {
+            $consol->addMember(
+                groupId: (int) $data['group_id'],
+                companyId: $targetCompanyId,
+                role: $data['role'],
+                ownershipBps: (int) ($data['ownership_bps'] ?? 10000),
+            );
+
+            return back()->with('flash', 'Entity added to consolidation group.');
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['consolidation' => $e->getMessage()]);
+        }
+    }
+
+    public function applyLandedCost(Request $request, TenantContext $ctx, LandedCostAndMrpService $lc): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        $branch = $resolved['branch'];
+        $fy = $resolved['fy'];
+        abort_unless($company && $branch && $fy, 403);
+
+        $data = $request->validate([
+            'cost_date' => ['required', 'date_format:Y-m-d'],
+            'clearing_account_id' => ['required', 'integer'],
+            'total_charge' => ['required', 'string'],
+            'lot_ids' => ['required', 'array', 'min:1'],
+            'lot_ids.*' => ['integer'],
+            'basis' => ['required', 'in:VALUE,QUANTITY'],
+        ]);
+
+        try {
+            $voucher = $lc->applyLandedCost(
+                companyId: $company->id,
+                branchId: $branch->id,
+                financialYearId: $fy->id,
+                costDate: $data['cost_date'],
+                clearingAccountId: (int) $data['clearing_account_id'],
+                totalChargeMinor: Money::toMinor($data['total_charge']),
+                lotIds: array_map('intval', $data['lot_ids']),
+                basis: $data['basis'],
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Landed cost {$voucher->voucher_no} capitalized.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['consolidation' => $e->getMessage()]);
+        }
+    }
+
+    public function postIntercompany(Request $request, TenantContext $ctx, ConsolidationService $consol): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        $fy = $resolved['fy'];
+        abort_unless($company && $fy, 403);
+
         $data = $request->validate([
             'group_id' => ['required', 'integer'],
             'seller_company_id' => ['required', 'integer'],
@@ -260,6 +501,7 @@ final class NextGenWebController extends Controller
                 buyerCompanyId: (int) $data['buyer_company_id'],
                 amountMinor: Money::toMinor($data['amount']),
                 txnDate: $data['txn_date'],
+                fyCode: $fy->code,
                 narration: $data['narration'] ?? 'Intercompany Mirror Posting',
                 actor: $this->actorEmail($request),
             );

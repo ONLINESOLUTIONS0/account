@@ -61,6 +61,21 @@ class HandleInertiaRequests extends Middleware
                     'code' => $c->code,
                     'name' => $c->name,
                 ])->values(),
+                'branches' => $ctx['company']->branches->map(fn ($b) => [
+                    'id' => $b->id,
+                    'code' => $b->code,
+                    'name' => $b->name,
+                    'gstin' => $b->gstin,
+                    'state_code' => $b->state_code,
+                ])->values(),
+                'financialYears' => $ctx['company']->financialYears->map(fn ($f) => [
+                    'id' => $f->id,
+                    'code' => $f->code,
+                    'start_date' => $f->start_date->format('Y-m-d'),
+                    'end_date' => $f->end_date->format('Y-m-d'),
+                    'is_closed' => (bool) $f->is_closed,
+                    'is_active' => (bool) $f->is_active,
+                ])->values(),
             ] : null,
             'flash' => [
                 'success' => fn () => $request->session()->get('flash'),

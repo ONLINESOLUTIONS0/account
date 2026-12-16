@@ -42,7 +42,6 @@ use App\Domains\Inventory\Models\PosSession;
 use App\Domains\Inventory\Models\Unit;
 use App\Domains\Inventory\Services\InventoryService;
 use App\Domains\Inventory\Services\PricingAndPosService;
-use App\Domains\Organization\Models\Company;
 use App\Domains\Parties\Models\CommercialDocument;
 use App\Domains\Parties\Models\Party;
 use App\Domains\Parties\Services\BillSettlementService;
@@ -224,10 +223,12 @@ class DashboardController extends Controller
             'voucher_date' => ['required', 'date_format:Y-m-d'],
             'narration' => ['nullable', 'string'],
             'reference_no' => ['nullable', 'string', 'max:100'],
+            'reference_no' => ['nullable', 'string', 'max:64'],
             'lines' => ['required', 'array', 'min:2'],
             'lines.*.account_id' => ['required', 'integer'],
             'lines.*.entry_type' => ['required', 'in:DR,CR'],
             'lines.*.amount' => ['required', 'string'],
+            'lines.*.cost_centre_id' => ['nullable', 'integer'],
         ]);
 
         try {
@@ -236,6 +237,7 @@ class DashboardController extends Controller
                     accountId: (int) $l['account_id'],
                     entryType: $l['entry_type'],
                     amountMinor: Money::toMinor($l['amount']),
+                    costCentreId: ! empty($l['cost_centre_id']) ? (int) $l['cost_centre_id'] : null,
                 ),
                 $data['lines'],
             );
@@ -350,15 +352,36 @@ class DashboardController extends Controller
             'party_id' => ['required', 'integer'],
             'doc_type' => ['required', 'string'],
             'doc_date' => ['required', 'date_format:Y-m-d'],
-            'description' => ['required', 'string', 'max:300'],
-            'quantity' => ['required', 'string'],
-            'unit_price' => ['required', 'string'],
-            'gst_rate_pct' => ['required', 'string'],
+            'description' => ['required_without:lines', 'nullable', 'string', 'max:300'],
+            'quantity' => ['required_without:lines', 'nullable', 'string'],
+            'unit_price' => ['required_without:lines', 'nullable', 'string'],
+            'gst_rate_pct' => ['required_without:lines', 'nullable', 'string'],
+            'lines' => ['nullable', 'array', 'min:1'],
+            'lines.*.description' => ['required_with:lines', 'string', 'max:300'],
+            'lines.*.quantity' => ['required_with:lines', 'string'],
+            'lines.*.unit_price' => ['required_with:lines', 'string'],
+            'lines.*.gst_rate_pct' => ['required_with:lines', 'string'],
+            'lines.*.hsn_sac' => ['nullable', 'string', 'max:20'],
             'post_immediately' => ['nullable', 'boolean'],
         ]);
 
         try {
-            $gstBps = (int) round((float) $data['gst_rate_pct'] * 100);
+            $rawLines = ! empty($data['lines']) ? $data['lines'] : [[
+                'description' => $data['description'],
+                'quantity' => $data['quantity'],
+                'unit_price' => $data['unit_price'],
+                'gst_rate_pct' => $data['gst_rate_pct'],
+            ]];
+            $lines = array_map(
+                fn (array $line) => [
+                    'description' => $line['description'],
+                    'hsn_sac' => $line['hsn_sac'] ?? null,
+                    'quantity' => $line['quantity'],
+                    'unit_price_minor' => Money::toMinor((string) $line['unit_price']),
+                    'gst_rate_bps' => (int) round((float) $line['gst_rate_pct'] * 100),
+                ],
+                $rawLines,
+            );
             $pipeline->createDocument(
                 companyId: (int) $data['company_id'],
                 branchId: (int) $data['branch_id'],
@@ -366,12 +389,7 @@ class DashboardController extends Controller
                 partyId: (int) $data['party_id'],
                 docType: $data['doc_type'],
                 docDate: $data['doc_date'],
-                lines: [[
-                    'description' => $data['description'],
-                    'quantity' => $data['quantity'],
-                    'unit_price_minor' => Money::toMinor($data['unit_price']),
-                    'gst_rate_bps' => $gstBps,
-                ]],
+                lines: $lines,
                 postImmediately: (bool) ($data['post_immediately'] ?? true),
                 actor: $this->actorEmail($request),
             );

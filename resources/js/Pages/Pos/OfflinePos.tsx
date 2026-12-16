@@ -50,6 +50,12 @@ export default function OfflinePos({
     const [forceOffline, setForceOffline] = useState(false);
     const [pendingBills, setPendingBills] = useState<QueuedOfflinePosBill[]>([]);
     const [statusNote, setStatusNote] = useState<string | null>(null);
+    const [receiptPreview, setReceiptPreview] = useState<{
+        billNo: string;
+        date: string;
+        totalMinor: number;
+        lines: Array<{ name: string; qty: string | number; priceMinor: number }>;
+    } | null>(null);
 
     const isOnline = browserOnline && !forceOffline;
 
@@ -181,6 +187,17 @@ export default function OfflinePos({
             created_at: new Date().toISOString(),
         };
 
+        const receiptSnapshot = {
+            billNo: billPayload.offline_bill_no,
+            date: billPayload.bill_date,
+            totalMinor: billPayload.grand_total_minor,
+            lines: cart.map((c) => ({
+                name: c.item.name,
+                qty: c.qty,
+                priceMinor: c.item.selling_price_minor,
+            })),
+        };
+
         if (isOnline) {
             router.post(
                 '/pos/sync-offline',
@@ -203,7 +220,8 @@ export default function OfflinePos({
                         setCart([]);
                         setCashInput('');
                         setUpiInput('');
-                        setStatusNote('Bill posted online & thermal receipt updated.');
+                        setReceiptPreview(receiptSnapshot);
+                        setStatusNote('Bill posted online & thermal receipt ready to print.');
                     },
                 }
             );
@@ -215,6 +233,7 @@ export default function OfflinePos({
         setCart([]);
         setCashInput('');
         setUpiInput('');
+        setReceiptPreview(receiptSnapshot);
         setStatusNote(`Saved offline (${billPayload.offline_bill_no}) in IndexedDB — will sync when online.`);
     };
 
@@ -440,9 +459,25 @@ export default function OfflinePos({
                             <div className="mb-2 text-xs font-bold text-slate-700">Recent Synced Receipts</div>
                             <div className="max-h-36 space-y-1 overflow-y-auto text-xs">
                                 {posInvoices.map((inv) => (
-                                    <div key={inv.id} className="flex justify-between text-slate-600">
+                                    <div key={inv.id} className="flex items-center justify-between text-slate-600">
                                         <span className="font-mono">{inv.receipt_no}</span>
-                                        <span className="font-semibold text-slate-900">{fmtINR(inv.grand_total_minor)}</span>
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-semibold text-slate-900">{fmtINR(inv.grand_total_minor)}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setReceiptPreview({
+                                                        billNo: inv.receipt_no,
+                                                        date: inv.bill_date,
+                                                        totalMinor: inv.grand_total_minor,
+                                                        lines: [],
+                                                    })
+                                                }
+                                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 cursor-pointer"
+                                            >
+                                                Print
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                             </div>
@@ -450,6 +485,50 @@ export default function OfflinePos({
                     </div>
                 </div>
             </div>
+
+            {receiptPreview && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <div className="w-full max-w-xs rounded-2xl bg-white p-4 font-mono text-xs space-y-2 shadow-2xl">
+                        <div className="text-center border-b border-dashed pb-2">
+                            <div className="text-sm font-bold">{company.name}</div>
+                            <div className="text-[11px] text-slate-500">{activeBranch.name}</div>
+                            <div className="mt-1">Receipt: {receiptPreview.billNo}</div>
+                            <div className="text-[11px] text-slate-500">Date: {receiptPreview.date}</div>
+                        </div>
+                        {receiptPreview.lines.length > 0 && (
+                            <div className="space-y-1 border-b border-dashed pb-2">
+                                {receiptPreview.lines.map((l, idx) => (
+                                    <div key={idx} className="flex justify-between">
+                                        <span>{l.name} x{l.qty}</span>
+                                        <span>{fmtINR(Math.round(l.priceMinor * Number(l.qty)))}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        <div className="flex justify-between text-sm font-bold">
+                            <span>GRAND TOTAL</span>
+                            <span>{fmtINR(receiptPreview.totalMinor)}</span>
+                        </div>
+                        <div className="text-center text-[10px] text-slate-500 pt-1">Thank you! Visit Again</div>
+                        <div className="flex gap-2 pt-2 font-sans">
+                            <button
+                                type="button"
+                                onClick={() => window.print()}
+                                className="flex-1 rounded-lg bg-slate-900 py-1.5 font-bold text-white cursor-pointer"
+                            >
+                                Print 80mm Receipt
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setReceiptPreview(null)}
+                                className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold text-slate-700 cursor-pointer"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </AppShell>
     );
 }

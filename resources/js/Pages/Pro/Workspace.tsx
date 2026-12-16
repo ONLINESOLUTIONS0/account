@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import {
     Activity,
@@ -19,16 +19,18 @@ import {
     Scale,
     ShieldCheck,
     Sparkles,
+    Trash2,
     Truck,
     Users,
     Wallet,
 } from 'lucide-react';
 import AppShell from '../../Components/AppShell';
+import { ProAssetsPayrollPanel } from '../../Components/Pro/ProAssetsPayrollPanel';
+import { ProBankingPanel } from '../../Components/Pro/ProBankingPanel';
+import { ProEnterprisePanel } from '../../Components/Pro/ProEnterprisePanel';
 import { ConsolidationPanel, DistributionPanel, IntelligencePanel } from '../../Components/Pro/ProNextGenPanels';
 import {
     AgingPanel,
-    AssetsPayrollPanel,
-    BankingPanel,
     DocumentsPanel,
     InventoryPanel,
     PartiesPanel,
@@ -60,20 +62,41 @@ const SECTIONS = [
     { key: 'enterprise', label: 'RBAC, DPDP & Backups', icon: Lock },
 ] as const;
 
+const VOUCHER_TYPES = [
+    'CONTRA',
+    'PAYMENT',
+    'RECEIPT',
+    'JOURNAL',
+    'SALES',
+    'PURCHASE',
+    'CREDIT_NOTE',
+    'DEBIT_NOTE',
+    'MEMO',
+    'STOCK_JOURNAL',
+    'MANUFACTURING',
+];
+
 export default function ProWorkspace(props: Record<string, any>) {
     const {
         activeSection = 'overview',
         company,
         activeBranch,
         activeFy,
+        allCompanies = [],
+        branches = [],
         accounts = [],
         groups = [],
+        costCentres = [],
         parties = [],
         documents = [],
+        units = [],
         godowns = [],
         items = [],
+        stockLots = [],
         stockSummary,
+        stockAgeing,
         reorderAlerts = [],
+        expiryAlerts = [],
         warehouseBins = [],
         tradeSchemes = [],
         salesRoutes = [],
@@ -84,6 +107,7 @@ export default function ProWorkspace(props: Record<string, any>) {
         aaConsents = [],
         outboundMessages = [],
         companyGroups = [],
+        selectedGroupId,
         consolidatedReport,
         revenueSchedules = [],
         landedCostVouchers = [],
@@ -96,12 +120,20 @@ export default function ProWorkspace(props: Record<string, any>) {
         arAging,
         apAging,
         msmeCompliance,
+        taxFilters,
         gstr1,
         gstr3b,
+        gstr2bEntries = [],
         einvoices = [],
+        ewayBills = [],
         form26q,
         clause44,
+        tdsSections = [],
         bankAccounts = [],
+        selectedBankAccountId,
+        bankMappers = [],
+        bankStatementLines = [],
+        recentLedgerEntries = [],
         brsReport,
         cheques = [],
         upiRequests = [],
@@ -117,43 +149,102 @@ export default function ProWorkspace(props: Record<string, any>) {
 
     const [voucherType, setVoucherType] = useState('JOURNAL');
     const [voucherDate, setVoucherDate] = useState(activeFy?.start_date ?? '2026-04-01');
+    const [referenceNo, setReferenceNo] = useState('');
     const [narration, setNarration] = useState('');
     const [lines, setLines] = useState([
-        { account_id: String(accounts[0]?.id ?? ''), entry_type: 'DR', amount: '' },
-        { account_id: String(accounts[1]?.id ?? accounts[0]?.id ?? ''), entry_type: 'CR', amount: '' },
+        { account_id: String(accounts[0]?.id ?? ''), entry_type: 'DR', amount: '', cost_centre_id: '' },
+        { account_id: String(accounts[1]?.id ?? accounts[0]?.id ?? ''), entry_type: 'CR', amount: '', cost_centre_id: '' },
     ]);
 
-    const [dpdpForm, setDpdpForm] = useState({ subject_type: 'PARTY', subject_id: '', reason: '' });
+    const [quickLedgerOpen, setQuickLedgerOpen] = useState(false);
+    const [newLedger, setNewLedger] = useState({ group_id: String(groups[0]?.id ?? ''), code: '', name: '' });
 
-    const submitVoucher = (e: React.FormEvent) => {
-        e.preventDefault();
+    const totals = useMemo(() => {
+        let dr = 0;
+        let cr = 0;
+        for (const l of lines) {
+            const minor = Math.round((Number(l.amount) || 0) * 100);
+            if (l.entry_type === 'DR') dr += minor;
+            else cr += minor;
+        }
+        return { dr, cr, diff: Math.abs(dr - cr) };
+    }, [lines]);
+
+    const submitVoucher = (e?: React.FormEvent) => {
+        e?.preventDefault();
         router.post('/vouchers', {
             company_id: company.id,
             branch_id: activeBranch.id,
             financial_year_id: activeFy.id,
             voucher_type: voucherType,
             voucher_date: voucherDate,
+            reference_no: referenceNo || null,
             narration,
-            lines,
+            lines: lines.map((l) => ({
+                account_id: Number(l.account_id),
+                entry_type: l.entry_type,
+                amount: l.amount,
+                cost_centre_id: l.cost_centre_id ? Number(l.cost_centre_id) : null,
+            })),
         });
     };
 
-    const submitDpdp = (e: React.FormEvent) => {
-        e.preventDefault();
-        router.post('/enterprise/dpdp/pseudonymize', {
-            company_id: company.id,
-            subject_type: dpdpForm.subject_type,
-            subject_id: Number(dpdpForm.subject_id),
-            reason: dpdpForm.reason,
-        });
-    };
+    // TallyPrime F4-F9, Alt+C, and Ctrl+A shortcuts in Pro Workspace
+    useEffect(() => {
+        const fMap: Record<string, string> = {
+            F4: 'CONTRA',
+            F5: 'PAYMENT',
+            F6: 'RECEIPT',
+            F7: 'JOURNAL',
+            F8: 'SALES',
+            F9: 'PURCHASE',
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.altKey && e.key.toLowerCase() === 'c') {
+                e.preventDefault();
+                setQuickLedgerOpen(true);
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && activeSection === 'voucher') {
+                e.preventDefault();
+                if (totals.dr > 0 && totals.diff === 0) submitVoucher();
+                return;
+            }
+            if (e.key === 'Escape') {
+                setQuickLedgerOpen(false);
+                return;
+            }
+            if (fMap[e.key]) {
+                e.preventDefault();
+                setVoucherType(fMap[e.key]);
+                if (activeSection !== 'voucher') {
+                    router.visit('/pro/voucher');
+                }
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    });
+
+    const purchaseBills = useMemo(
+        () => documents.filter((d: any) => d.doc_type === 'PURCHASE_BILL'),
+        [documents]
+    );
 
     return (
         <AppShell>
             <div className="grid gap-6 lg:grid-cols-12">
                 <aside className="space-y-1 rounded-2xl border border-slate-200 bg-white p-3 lg:col-span-3">
-                    <div className="px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Pro / CA Modules
+                    <div className="flex items-center justify-between px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                        <span>Pro / CA Modules</span>
+                        <button
+                            type="button"
+                            onClick={() => setQuickLedgerOpen(true)}
+                            className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-200 cursor-pointer"
+                            title="Alt+C Quick Create Ledger"
+                        >
+                            Alt+C Ledger
+                        </button>
                     </div>
                     {SECTIONS.map((s) => {
                         const Icon = s.icon;
@@ -217,14 +308,19 @@ export default function ProWorkspace(props: Record<string, any>) {
                     {activeSection === 'voucher' && (
                         <form onSubmit={submitVoucher} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h2 className="text-base font-bold text-slate-900">Double-Entry Voucher (F4–F9)</h2>
+                                <div>
+                                    <h2 className="text-base font-bold text-slate-900">Double-Entry Voucher (F4–F9)</h2>
+                                    <p className="text-[11px] text-slate-500">
+                                        F4 Contra · F5 Payment · F6 Receipt · F7 Journal · F8 Sales · F9 Purchase · Alt+C New Ledger · Ctrl+A Post
+                                    </p>
+                                </div>
                                 <div className="flex flex-wrap gap-1">
-                                    {['CONTRA', 'PAYMENT', 'RECEIPT', 'JOURNAL', 'SALES', 'PURCHASE'].map((vt) => (
+                                    {VOUCHER_TYPES.map((vt) => (
                                         <button
                                             key={vt}
                                             type="button"
                                             onClick={() => setVoucherType(vt)}
-                                            className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                                            className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
                                                 voucherType === vt ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
                                             }`}
                                         >
@@ -233,12 +329,19 @@ export default function ProWorkspace(props: Record<string, any>) {
                                     ))}
                                 </div>
                             </div>
-                            <div className="grid gap-3 sm:grid-cols-3">
+
+                            <div className="grid gap-3 sm:grid-cols-4">
                                 <input
                                     type="date"
                                     required
                                     value={voucherDate}
                                     onChange={(e) => setVoucherDate(e.target.value)}
+                                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                                />
+                                <input
+                                    placeholder="Ref / Bill No (Optional)"
+                                    value={referenceNo}
+                                    onChange={(e) => setReferenceNo(e.target.value)}
                                     className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
                                 <input
@@ -248,14 +351,25 @@ export default function ProWorkspace(props: Record<string, any>) {
                                     className="rounded-xl border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
                                 />
                             </div>
+
                             {lines.map((line, i) => (
-                                <div key={i} className="grid gap-2 sm:grid-cols-12">
+                                <div key={i} className="grid gap-2 sm:grid-cols-12 items-center">
+                                    <select
+                                        value={line.entry_type}
+                                        onChange={(e) =>
+                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, entry_type: e.target.value } : r)))
+                                        }
+                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold sm:col-span-1"
+                                    >
+                                        <option value="DR">DR</option>
+                                        <option value="CR">CR</option>
+                                    </select>
                                     <select
                                         value={line.account_id}
                                         onChange={(e) =>
                                             setLines((p) => p.map((r, idx) => (idx === i ? { ...r, account_id: e.target.value } : r)))
                                         }
-                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs sm:col-span-6"
+                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs sm:col-span-5"
                                     >
                                         {accounts.map((a: any) => (
                                             <option key={a.id} value={a.id}>
@@ -264,14 +378,18 @@ export default function ProWorkspace(props: Record<string, any>) {
                                         ))}
                                     </select>
                                     <select
-                                        value={line.entry_type}
+                                        value={line.cost_centre_id}
                                         onChange={(e) =>
-                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, entry_type: e.target.value } : r)))
+                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, cost_centre_id: e.target.value } : r)))
                                         }
-                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs sm:col-span-2"
+                                        className="rounded-lg border border-slate-300 px-2 py-2 text-xs sm:col-span-2"
                                     >
-                                        <option value="DR">DR</option>
-                                        <option value="CR">CR</option>
+                                        <option value="">No Cost Ctr</option>
+                                        {costCentres.map((cc: any) => (
+                                            <option key={cc.id} value={cc.id}>
+                                                {cc.code} · {cc.name}
+                                            </option>
+                                        ))}
                                     </select>
                                     <input
                                         type="number"
@@ -282,13 +400,48 @@ export default function ProWorkspace(props: Record<string, any>) {
                                         onChange={(e) =>
                                             setLines((p) => p.map((r, idx) => (idx === i ? { ...r, amount: e.target.value } : r)))
                                         }
-                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs sm:col-span-4"
+                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-right font-mono text-xs sm:col-span-3"
                                     />
+                                    <button
+                                        type="button"
+                                        disabled={lines.length <= 2}
+                                        onClick={() => lines.length > 2 && setLines((p) => p.filter((_, idx) => idx !== i))}
+                                        className="flex justify-center text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer sm:col-span-1"
+                                        title="Remove line"
+                                    >
+                                        <Trash2 className="h-4 w-4" />
+                                    </button>
                                 </div>
                             ))}
-                            <button type="submit" className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white cursor-pointer">
-                                Post Immutable Voucher
-                            </button>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setLines((p) => [
+                                            ...p,
+                                            { account_id: String(accounts[0]?.id ?? ''), entry_type: 'CR', amount: '', cost_centre_id: '' },
+                                        ])
+                                    }
+                                    className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                                >
+                                    + Add Line
+                                </button>
+                                <div className="flex flex-wrap items-center gap-4 font-mono text-xs">
+                                    <span>Dr: <strong>{fmtINR(totals.dr)}</strong></span>
+                                    <span>Cr: <strong>{fmtINR(totals.cr)}</strong></span>
+                                    <span className={totals.dr > 0 && totals.diff === 0 ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>
+                                        Diff: {fmtINR(totals.diff)}
+                                    </span>
+                                    <button
+                                        type="submit"
+                                        disabled={totals.dr <= 0 || totals.diff !== 0}
+                                        className="rounded-xl bg-emerald-600 px-5 py-2.5 font-sans text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                                    >
+                                        Post Voucher (Ctrl+A)
+                                    </button>
+                                </div>
+                            </div>
                         </form>
                     )}
 
@@ -348,42 +501,78 @@ export default function ProWorkspace(props: Record<string, any>) {
 
                     {activeSection === 'pnl' && <PnlPanel profitAndLoss={profitAndLoss} />}
                     {activeSection === 'bs' && <BalanceSheetPanel balanceSheet={balanceSheet} />}
-                    {activeSection === 'coa' && <CoaPanel accounts={accounts} groups={groups} />}
+                    {activeSection === 'coa' && (
+                        <CoaPanel companyId={company.id} financialYearId={activeFy.id} accounts={accounts} groups={groups} />
+                    )}
                     {activeSection === 'audit' && (
                         <AuditPanel auditVerification={auditVerification} auditLogs={auditLogs} auditDiffs={auditDiffs} />
                     )}
-                    {activeSection === 'parties' && <PartiesPanel parties={parties} />}
-                    {activeSection === 'documents' && <DocumentsPanel companyId={company.id} documents={documents} />}
+                    {activeSection === 'parties' && <PartiesPanel companyId={company.id} parties={parties} />}
+                    {activeSection === 'documents' && (
+                        <DocumentsPanel
+                            companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyId={activeFy.id}
+                            fyStart={activeFy.start_date}
+                            documents={documents}
+                            parties={parties}
+                            accounts={accounts}
+                            items={items}
+                        />
+                    )}
                     {activeSection === 'aging' && (
                         <AgingPanel arAging={arAging} apAging={apAging} msmeCompliance={msmeCompliance} />
                     )}
                     {activeSection === 'inventory' && (
-                        <InventoryPanel items={items} stockSummary={stockSummary} reorderAlerts={reorderAlerts} />
+                        <InventoryPanel
+                            companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyStart={activeFy.start_date}
+                            items={items}
+                            units={units}
+                            godowns={godowns}
+                            stockSummary={stockSummary}
+                            stockAgeing={stockAgeing}
+                            reorderAlerts={reorderAlerts}
+                            expiryAlerts={expiryAlerts}
+                        />
                     )}
                     {activeSection === 'distribution' && (
                         <DistributionPanel
+                            companyId={company.id}
                             godowns={godowns}
                             items={items}
+                            parties={parties}
                             warehouseBins={warehouseBins}
                             tradeSchemes={tradeSchemes}
                             salesRoutes={salesRoutes}
+                            stockLots={stockLots}
                         />
                     )}
                     {activeSection === 'intelligence' && (
                         <IntelligencePanel
+                            companyId={company.id}
                             aiOcrDocuments={aiOcrDocuments}
                             aiAnomalyAlerts={aiAnomalyAlerts}
                             cashForecast={cashForecast}
                             imsActions={imsActions}
                             aaConsents={aaConsents}
                             outboundMessages={outboundMessages}
+                            bankAccounts={bankAccounts}
+                            purchaseBills={purchaseBills}
                         />
                     )}
                     {activeSection === 'consolidation' && (
                         <ConsolidationPanel
+                            companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyId={activeFy.id}
                             accounts={accounts}
                             items={items}
+                            allCompanies={allCompanies}
+                            stockLots={stockLots}
                             companyGroups={companyGroups}
+                            selectedGroupId={selectedGroupId}
                             consolidatedReport={consolidatedReport}
                             revenueSchedules={revenueSchedules}
                             landedCostVouchers={landedCostVouchers}
@@ -391,12 +580,38 @@ export default function ProWorkspace(props: Record<string, any>) {
                         />
                     )}
                     {activeSection === 'tax' && (
-                        <TaxPanel gstr1={gstr1} gstr3b={gstr3b} einvoices={einvoices} form26q={form26q} clause44={clause44} />
+                        <TaxPanel
+                            companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyId={activeFy.id}
+                            fyStart={activeFy.start_date}
+                            fyEnd={activeFy.end_date}
+                            taxFilters={taxFilters}
+                            gstr1={gstr1}
+                            gstr3b={gstr3b}
+                            gstr2bEntries={gstr2bEntries}
+                            einvoices={einvoices}
+                            ewayBills={ewayBills}
+                            form26q={form26q}
+                            clause44={clause44}
+                            tdsSections={tdsSections}
+                            parties={parties}
+                            bankAccounts={bankAccounts}
+                        />
                     )}
                     {activeSection === 'banking' && (
-                        <BankingPanel
+                        <ProBankingPanel
                             companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyId={activeFy.id}
+                            fyStart={activeFy.start_date}
+                            accounts={accounts}
+                            parties={parties}
                             bankAccounts={bankAccounts}
+                            selectedBankAccountId={selectedBankAccountId}
+                            bankMappers={bankMappers}
+                            bankStatementLines={bankStatementLines}
+                            recentLedgerEntries={recentLedgerEntries}
                             brsReport={brsReport}
                             cheques={cheques}
                             upiRequests={upiRequests}
@@ -404,66 +619,90 @@ export default function ProWorkspace(props: Record<string, any>) {
                         />
                     )}
                     {(activeSection === 'assets' || activeSection === 'payroll') && (
-                        <AssetsPayrollPanel
+                        <ProAssetsPayrollPanel
                             mode={activeSection}
+                            companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyId={activeFy.id}
+                            fyStart={activeFy.start_date}
+                            fyEnd={activeFy.end_date}
+                            accounts={accounts}
+                            branches={branches}
+                            bankAccounts={bankAccounts}
                             assetRegister={assetRegister}
                             itDepSchedule={itDepSchedule}
                             payrollSummary={payrollSummary}
                         />
                     )}
-
                     {activeSection === 'enterprise' && (
-                        <div className="space-y-4">
-                            <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                                <h2 className="text-base font-bold text-slate-900">
-                                    DPDP Act PII Pseudonymization (Preserves 8-Year Ledger & Hash Chain)
-                                </h2>
-                                <form onSubmit={submitDpdp} className="mt-3 grid gap-2 sm:grid-cols-4">
-                                    <select
-                                        value={dpdpForm.subject_type}
-                                        onChange={(e) => setDpdpForm((p) => ({ ...p, subject_type: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                                    >
-                                        <option value="PARTY">Party</option>
-                                        <option value="EMPLOYEE">Employee</option>
-                                        <option value="USER">User</option>
-                                    </select>
-                                    <input
-                                        type="number"
-                                        required
-                                        placeholder="Subject ID"
-                                        value={dpdpForm.subject_id}
-                                        onChange={(e) => setDpdpForm((p) => ({ ...p, subject_id: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                                    />
-                                    <input
-                                        required
-                                        placeholder="Erasure Request Reason"
-                                        value={dpdpForm.reason}
-                                        onChange={(e) => setDpdpForm((p) => ({ ...p, reason: e.target.value }))}
-                                        className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-                                    />
-                                    <button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white cursor-pointer">
-                                        Pseudonymize PII
-                                    </button>
-                                </form>
-                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                                    <span>
-                                        Backups: {enterpriseSummary?.backups?.length ?? 0} · Roles: {enterpriseSummary?.roles?.length ?? 0} · DPDP Requests: {enterpriseSummary?.dpdp_requests?.length ?? 0}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => router.post('/enterprise/backups', { company_id: company.id })}
-                                        className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white cursor-pointer"
-                                    >
-                                        Create Encrypted Backup
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
+                        <ProEnterprisePanel
+                            companyId={company.id}
+                            branchId={activeBranch.id}
+                            fyId={activeFy.id}
+                            enterpriseSummary={enterpriseSummary}
+                            documents={documents}
+                        />
                     )}
                 </section>
             </div>
+
+            {/* Tally Alt+C Quick Create Ledger Modal */}
+            {quickLedgerOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(
+                                '/accounts',
+                                { company_id: company.id, group_id: Number(newLedger.group_id || groups[0]?.id), code: newLedger.code, name: newLedger.name },
+                                {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        setQuickLedgerOpen(false);
+                                        setNewLedger((p) => ({ ...p, code: '', name: '' }));
+                                    },
+                                }
+                            );
+                        }}
+                        className="w-full max-w-md rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+                    >
+                        <h3 className="text-sm font-bold text-slate-900">Quick Create Ledger (Alt+C)</h3>
+                        <select
+                            value={newLedger.group_id || String(groups[0]?.id ?? '')}
+                            onChange={(e) => setNewLedger((p) => ({ ...p, group_id: e.target.value }))}
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        >
+                            {groups.map((g: any) => (
+                                <option key={g.id} value={g.id}>
+                                    {g.name} ({g.root_type})
+                                </option>
+                            ))}
+                        </select>
+                        <input
+                            required
+                            placeholder="Ledger Code (e.g. EXP-099)"
+                            value={newLedger.code}
+                            onChange={(e) => setNewLedger((p) => ({ ...p, code: e.target.value }))}
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                            required
+                            placeholder="Ledger Name"
+                            value={newLedger.name}
+                            onChange={(e) => setNewLedger((p) => ({ ...p, name: e.target.value }))}
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setQuickLedgerOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold cursor-pointer">
+                                Cancel
+                            </button>
+                            <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white cursor-pointer">
+                                Create Ledger
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
         </AppShell>
     );
 }

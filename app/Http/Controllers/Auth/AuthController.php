@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\Company;
 use App\Domains\Organization\Models\CompanyUser;
+use App\Domains\Organization\Models\FinancialYear;
 use App\Domains\Organization\Services\OrganizationService;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\TenantContext;
 use Database\Seeders\DemoCompanySeeder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -192,8 +195,54 @@ final class AuthController extends Controller
         abort_unless($allowed, 403, 'You do not have access to this company.');
 
         $request->session()->put('active_company_id', $companyId);
+        $request->session()->forget(['active_branch_id', 'active_fy_id']);
 
         return redirect()->route('dashboard');
+    }
+
+    public function switchBranch(Request $request, TenantContext $ctx): RedirectResponse
+    {
+        $data = $request->validate([
+            'branch_id' => ['required', 'integer'],
+        ]);
+
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $branch = Branch::query()
+            ->where('company_id', $company->id)
+            ->where('id', (int) $data['branch_id'])
+            ->where('is_active', true)
+            ->first();
+
+        abort_unless($branch !== null, 403, 'Branch does not belong to the active company.');
+
+        $request->session()->put('active_branch_id', $branch->id);
+
+        return back();
+    }
+
+    public function switchFinancialYear(Request $request, TenantContext $ctx): RedirectResponse
+    {
+        $data = $request->validate([
+            'financial_year_id' => ['required', 'integer'],
+        ]);
+
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $fy = FinancialYear::query()
+            ->where('company_id', $company->id)
+            ->where('id', (int) $data['financial_year_id'])
+            ->first();
+
+        abort_unless($fy !== null, 403, 'Financial year does not belong to the active company.');
+
+        $request->session()->put('active_fy_id', $fy->id);
+
+        return back();
     }
 
     public function apiLogin(Request $request): JsonResponse
