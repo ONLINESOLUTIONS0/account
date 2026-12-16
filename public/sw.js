@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ledgercraft-pwa-v1';
-const STATIC_URLS = ['/manifest.webmanifest', '/pos'];
+const CACHE_NAME = 'ledgercraft-pwa-v2';
+const STATIC_URLS = ['/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -40,8 +40,10 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(req)
                 .then((res) => {
-                    const copy = res.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+                    if (res.ok && !res.redirected && res.type === 'basic') {
+                        const copy = res.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+                    }
                     return res;
                 })
                 .catch(() => caches.match(req))

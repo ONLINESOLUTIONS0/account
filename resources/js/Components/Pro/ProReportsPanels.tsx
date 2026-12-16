@@ -1,60 +1,152 @@
 import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
-import { btnDarkCls, btnEmeraldCls, cardCls, inputCls, selectCls } from './proUi';
+import { btnDarkCls, btnEmeraldCls, btnIndigoCls, cardCls, inputCls, selectCls } from './proUi';
+import { ProSubTabs } from './ProSubTabs';
 
-export function PnlPanel({ profitAndLoss }: { profitAndLoss: any }) {
+export function PnlPanel({
+    profitAndLoss,
+    comparativePnl,
+    cashFlow,
+    cashFlowDirect,
+    fundsFlow,
+}: {
+    profitAndLoss: any;
+    comparativePnl?: any;
+    cashFlow?: any;
+    cashFlowDirect?: any;
+    fundsFlow?: any;
+}) {
+    const [tab, setTab] = useState<'pnl' | 'comparative' | 'cashflow' | 'fundsflow'>('pnl');
     if (!profitAndLoss) return null;
+
     return (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">Trading & Profit & Loss</h2>
-                <span className="rounded-lg bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
-                    Net Profit: {fmtINR(profitAndLoss.net_profit_minor ?? 0)}
-                </span>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 text-xs">
-                <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
-                    <div className="font-bold text-slate-700">Trading Account</div>
-                    {(profitAndLoss.trading?.direct_incomes ?? []).map((r: any, i: number) => (
-                        <div key={`di-${i}`} className="flex justify-between text-emerald-700">
-                            <span>+ {r.name}</span>
-                            <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+        <div className="space-y-4">
+            <ProSubTabs
+                active={tab}
+                onChange={(k) => setTab(k as any)}
+                tabs={[
+                    { key: 'pnl', label: 'Trading & Profit & Loss' },
+                    { key: 'comparative', label: 'Comparative P&L (YoY)' },
+                    { key: 'cashflow', label: 'Cash Flow (Indirect & Direct)' },
+                    { key: 'fundsflow', label: 'Funds Flow Statement' },
+                ]}
+            />
+
+            {tab === 'pnl' && (
+                <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-base font-bold text-slate-900">Trading & Profit & Loss</h2>
+                        <span className="rounded-lg bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                            Net Profit: {fmtINR(profitAndLoss.net_profit_minor ?? 0)}
+                        </span>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                        <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
+                            <div className="font-bold text-slate-700">Trading Account</div>
+                            {(profitAndLoss.trading?.direct_incomes ?? []).map((r: any, i: number) => (
+                                <div key={`di-${i}`} className="flex justify-between text-emerald-700">
+                                    <span>+ {r.name}</span>
+                                    <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+                                </div>
+                            ))}
+                            {(profitAndLoss.trading?.direct_expenses ?? []).map((r: any, i: number) => (
+                                <div key={`de-${i}`} className="flex justify-between text-rose-700">
+                                    <span>- {r.name}</span>
+                                    <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+                                </div>
+                            ))}
+                            {(profitAndLoss.trading?.closing_stock_minor ?? 0) > 0 && (
+                                <div className="flex justify-between text-slate-600">
+                                    <span>+ Closing Stock</span>
+                                    <span className="font-mono">{fmtINR(profitAndLoss.trading.closing_stock_minor)}</span>
+                                </div>
+                            )}
+                            <div className="border-t pt-1 font-bold flex justify-between">
+                                <span>Gross Profit</span>
+                                <span>{fmtINR(profitAndLoss.trading?.gross_profit_minor ?? 0)}</span>
+                            </div>
                         </div>
-                    ))}
-                    {(profitAndLoss.trading?.direct_expenses ?? []).map((r: any, i: number) => (
-                        <div key={`de-${i}`} className="flex justify-between text-rose-700">
-                            <span>- {r.name}</span>
-                            <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+                        <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
+                            <div className="font-bold text-slate-700">Indirect Income & Expenses</div>
+                            {(profitAndLoss.indirect?.indirect_incomes ?? []).map((r: any, i: number) => (
+                                <div key={`ii-${i}`} className="flex justify-between text-emerald-700">
+                                    <span>+ {r.name}</span>
+                                    <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+                                </div>
+                            ))}
+                            {(profitAndLoss.indirect?.indirect_expenses ?? []).map((r: any, i: number) => (
+                                <div key={`ie-${i}`} className="flex justify-between text-rose-700">
+                                    <span>- {r.name}</span>
+                                    <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+                                </div>
+                            ))}
                         </div>
-                    ))}
-                    {(profitAndLoss.trading?.closing_stock_minor ?? 0) > 0 && (
-                        <div className="flex justify-between text-slate-600">
-                            <span>+ Closing Stock</span>
-                            <span className="font-mono">{fmtINR(profitAndLoss.trading.closing_stock_minor)}</span>
-                        </div>
-                    )}
-                    <div className="border-t pt-1 font-bold flex justify-between">
-                        <span>Gross Profit</span>
-                        <span>{fmtINR(profitAndLoss.trading?.gross_profit_minor ?? 0)}</span>
                     </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
-                    <div className="font-bold text-slate-700">Indirect Income & Expenses</div>
-                    {(profitAndLoss.indirect?.indirect_incomes ?? []).map((r: any, i: number) => (
-                        <div key={`ii-${i}`} className="flex justify-between text-emerald-700">
-                            <span>+ {r.name}</span>
-                            <span className="font-mono">{fmtINR(r.amount_minor)}</span>
+            )}
+
+            {tab === 'comparative' && (
+                <div className={cardCls}>
+                    <h2 className="mb-3 text-base font-bold text-slate-900">Comparative Profit & Loss</h2>
+                    {!comparativePnl ? (
+                        <p className="text-xs text-slate-500">Add a second Financial Year under Governance → Branches & FYs to compare YoY performance.</p>
+                    ) : (
+                        <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                            <div className="rounded-xl border border-slate-200 p-4">
+                                <div className="text-slate-500">Current FY Net Profit</div>
+                                <div className="mt-1 text-lg font-extrabold text-emerald-700">{fmtINR(comparativePnl.current_net_profit_minor ?? profitAndLoss.net_profit_minor ?? 0)}</div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 p-4">
+                                <div className="text-slate-500">Comparison FY Net Profit</div>
+                                <div className="mt-1 text-lg font-extrabold text-slate-900">{fmtINR(comparativePnl.previous_net_profit_minor ?? 0)}</div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 p-4">
+                                <div className="text-slate-500">YoY Variance</div>
+                                <div className="mt-1 text-lg font-extrabold text-indigo-700">{fmtINR(comparativePnl.net_profit_variance_minor ?? 0)}</div>
+                            </div>
                         </div>
-                    ))}
-                    {(profitAndLoss.indirect?.indirect_expenses ?? []).map((r: any, i: number) => (
-                        <div key={`ie-${i}`} className="flex justify-between text-rose-700">
-                            <span>- {r.name}</span>
-                            <span className="font-mono">{fmtINR(r.amount_minor)}</span>
-                        </div>
-                    ))}
+                    )}
                 </div>
-            </div>
+            )}
+
+            {tab === 'cashflow' && (
+                <div className="grid gap-4 lg:grid-cols-2 text-xs">
+                    <div className={`${cardCls} space-y-2`}>
+                        <h2 className="text-sm font-bold text-slate-900">AS-3 Indirect Cash Flow Statement</h2>
+                        <div className="flex justify-between"><span>Operating Activities</span><span className="font-mono font-bold">{fmtINR(cashFlow?.operating_cash_flow_minor ?? cashFlow?.net_operating_minor ?? 0)}</span></div>
+                        <div className="flex justify-between"><span>Investing Activities</span><span className="font-mono font-bold">{fmtINR(cashFlow?.investing_cash_flow_minor ?? cashFlow?.net_investing_minor ?? 0)}</span></div>
+                        <div className="flex justify-between"><span>Financing Activities</span><span className="font-mono font-bold">{fmtINR(cashFlow?.financing_cash_flow_minor ?? cashFlow?.net_financing_minor ?? 0)}</span></div>
+                        <div className="border-t pt-1.5 flex justify-between font-bold text-emerald-700"><span>Net Cash Change</span><span className="font-mono">{fmtINR(cashFlow?.net_change_in_cash_minor ?? 0)}</span></div>
+                    </div>
+                    <div className={`${cardCls} space-y-2`}>
+                        <h2 className="text-sm font-bold text-slate-900">Direct Cash Flow Summary</h2>
+                        <div className="flex justify-between"><span>Cash Receipts Inflow</span><span className="font-mono font-bold text-emerald-700">{fmtINR(cashFlowDirect?.total_cash_receipts_minor ?? 0)}</span></div>
+                        <div className="flex justify-between"><span>Cash Payments Outflow</span><span className="font-mono font-bold text-rose-700">{fmtINR(cashFlowDirect?.total_cash_payments_minor ?? 0)}</span></div>
+                        <div className="border-t pt-1.5 flex justify-between font-bold"><span>Net Direct Cash Flow</span><span className="font-mono">{fmtINR(cashFlowDirect?.net_direct_cash_flow_minor ?? 0)}</span></div>
+                    </div>
+                </div>
+            )}
+
+            {tab === 'fundsflow' && (
+                <div className={`${cardCls} space-y-2 text-xs`}>
+                    <h2 className="text-sm font-bold text-slate-900">Funds Flow Statement</h2>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="rounded-xl bg-emerald-50 p-3">
+                            <div className="text-slate-600">Sources of Funds</div>
+                            <div className="mt-1 text-lg font-extrabold text-emerald-800">{fmtINR(fundsFlow?.sources_of_funds_minor ?? 0)}</div>
+                        </div>
+                        <div className="rounded-xl bg-rose-50 p-3">
+                            <div className="text-slate-600">Application of Funds</div>
+                            <div className="mt-1 text-lg font-extrabold text-rose-800">{fmtINR(fundsFlow?.application_of_funds_minor ?? 0)}</div>
+                        </div>
+                        <div className="rounded-xl bg-indigo-50 p-3">
+                            <div className="text-slate-600">Net Working Capital Delta</div>
+                            <div className="mt-1 text-lg font-extrabold text-indigo-800">{fmtINR(fundsFlow?.net_working_capital_change_minor ?? 0)}</div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
@@ -104,12 +196,22 @@ export function CoaPanel({
     accounts: any[];
     groups: any[];
 }) {
+    const [tab, setTab] = useState<'ledgers' | 'groups'>('ledgers');
     const [form, setForm] = useState({
         group_id: String(groups[0]?.id ?? ''),
         code: '',
         name: '',
     });
+    const [grpForm, setGrpForm] = useState({
+        parent_group_id: String(groups[0]?.id ?? ''),
+        code: '',
+        name: '',
+        affects_gross_profit: false,
+    });
+    const [openingModal, setOpeningModal] = useState<any | null>(null);
+    const [openingForm, setOpeningForm] = useState({ amount: '0', balance_type: 'DR' });
     const [ledgerModal, setLedgerModal] = useState<{ title: string; data: any } | null>(null);
+    const [groupDrill, setGroupDrill] = useState<{ title: string; data: any } | null>(null);
     const [loadingId, setLoadingId] = useState<number | null>(null);
 
     const openStatement = async (account: any) => {
@@ -127,86 +229,210 @@ export function CoaPanel({
         }
     };
 
+    const openGroupDrill = async (g: any) => {
+        const res = await fetch(`/pro/reports/group/${encodeURIComponent(g.code)}`, { headers: { Accept: 'application/json' } });
+        if (res.ok) {
+            const json = await res.json();
+            setGroupDrill({ title: `${g.code} · ${g.name}`, data: json.data });
+        }
+    };
+
     return (
         <div className="space-y-4">
-            {companyId > 0 && (
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        router.post(
-                            '/accounts',
-                            { company_id: companyId, group_id: Number(form.group_id || groups[0]?.id), code: form.code, name: form.name },
-                            { preserveScroll: true, onSuccess: () => setForm((p) => ({ ...p, code: '', name: '' })) }
-                        );
-                    }}
-                    className={`${cardCls} grid gap-2 sm:grid-cols-4`}
-                >
-                    <select
-                        value={form.group_id || String(groups[0]?.id ?? '')}
-                        onChange={(e) => setForm((p) => ({ ...p, group_id: e.target.value }))}
-                        className={selectCls}
-                    >
-                        {groups.map((g) => (
-                            <option key={g.id} value={g.id}>
-                                {g.name} ({g.root_type})
-                            </option>
-                        ))}
-                    </select>
-                    <input
-                        required
-                        placeholder="Ledger Code (e.g. EXP-901)"
-                        value={form.code}
-                        onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                        className={inputCls}
-                    />
-                    <input
-                        required
-                        placeholder="Ledger Name"
-                        value={form.name}
-                        onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                        className={inputCls}
-                    />
-                    <button type="submit" className={btnEmeraldCls}>
-                        + Create Ledger
-                    </button>
-                </form>
+            <ProSubTabs
+                active={tab}
+                onChange={(k) => setTab(k as 'ledgers' | 'groups')}
+                tabs={[
+                    { key: 'ledgers', label: 'Ledgers & Opening Balances', badge: accounts.length },
+                    { key: 'groups', label: 'Account Groups & Drill-Down', badge: groups.length },
+                ]}
+            />
+
+            {tab === 'ledgers' && (
+                <div className="space-y-4">
+                    {companyId > 0 && (
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post(
+                                    '/accounts',
+                                    { company_id: companyId, group_id: Number(form.group_id || groups[0]?.id), code: form.code, name: form.name },
+                                    { preserveScroll: true, onSuccess: () => setForm((p) => ({ ...p, code: '', name: '' })) }
+                                );
+                            }}
+                            className={`${cardCls} grid gap-2 sm:grid-cols-4`}
+                        >
+                            <select
+                                value={form.group_id || String(groups[0]?.id ?? '')}
+                                onChange={(e) => setForm((p) => ({ ...p, group_id: e.target.value }))}
+                                className={selectCls}
+                            >
+                                {groups.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                        {g.name} ({g.root_type})
+                                    </option>
+                                ))}
+                            </select>
+                            <input
+                                required
+                                placeholder="Ledger Code (e.g. EXP-901)"
+                                value={form.code}
+                                onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
+                                className={inputCls}
+                            />
+                            <input
+                                required
+                                placeholder="Ledger Name"
+                                value={form.name}
+                                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                                className={inputCls}
+                            />
+                            <button type="submit" className={btnEmeraldCls}>
+                                + Create Ledger
+                            </button>
+                        </form>
+                    )}
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                        <h2 className="mb-3 text-base font-bold text-slate-900">
+                            Chart of Accounts ({accounts.length} Ledgers)
+                        </h2>
+                        <table className="w-full text-left text-xs">
+                            <thead className="border-b text-slate-500">
+                                <tr>
+                                    <th className="py-2">Code</th>
+                                    <th>Ledger Name</th>
+                                    <th>Group</th>
+                                    <th>Normal</th>
+                                    <th className="text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {accounts.map((a) => (
+                                    <tr key={a.id}>
+                                        <td className="py-1.5 font-mono font-semibold">{a.code}</td>
+                                        <td>{a.name}</td>
+                                        <td className="text-slate-500">{a.group?.name ?? '—'}</td>
+                                        <td>{a.normal_balance}</td>
+                                        <td className="text-right">
+                                            <div className="inline-flex gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setOpeningModal(a);
+                                                        setOpeningForm({ amount: '0', balance_type: a.normal_balance || 'DR' });
+                                                    }}
+                                                    className="rounded bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                                                >
+                                                    Opening Bal
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openStatement(a)}
+                                                    className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                                                >
+                                                    {loadingId === a.id ? 'Loading...' : 'Statement'}
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             )}
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                <h2 className="mb-3 text-base font-bold text-slate-900">
-                    Chart of Accounts ({accounts.length} Ledgers · {groups.length} Tally Groups)
-                </h2>
-                <table className="w-full text-left text-xs">
-                    <thead className="border-b text-slate-500">
-                        <tr>
-                            <th className="py-2">Code</th>
-                            <th>Ledger Name</th>
-                            <th>Group</th>
-                            <th>Normal</th>
-                            <th className="text-right">Drill-Down</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                        {accounts.map((a) => (
-                            <tr key={a.id}>
-                                <td className="py-1.5 font-mono font-semibold">{a.code}</td>
-                                <td>{a.name}</td>
-                                <td className="text-slate-500">{a.group?.name ?? '—'}</td>
-                                <td>{a.normal_balance}</td>
-                                <td className="text-right">
-                                    <button
-                                        type="button"
-                                        onClick={() => openStatement(a)}
-                                        className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
-                                    >
-                                        {loadingId === a.id ? 'Loading...' : 'Statement'}
+            {tab === 'groups' && (
+                <div className="space-y-4">
+                    {companyId > 0 && (
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post('/accounts/groups', {
+                                    company_id: companyId,
+                                    ...grpForm,
+                                    parent_group_id: Number(grpForm.parent_group_id || groups[0]?.id),
+                                }, { preserveScroll: true, onSuccess: () => setGrpForm((p) => ({ ...p, code: '', name: '' })) });
+                            }}
+                            className={`${cardCls} grid gap-2 sm:grid-cols-5 items-center`}
+                        >
+                            <select value={grpForm.parent_group_id || String(groups[0]?.id ?? '')} onChange={(e) => setGrpForm((p) => ({ ...p, parent_group_id: e.target.value }))} className={selectCls}>
+                                {groups.map((g) => <option key={g.id} value={g.id}>Parent: {g.name}</option>)}
+                            </select>
+                            <input required placeholder="Group Code" value={grpForm.code} onChange={(e) => setGrpForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                            <input required placeholder="Group Name" value={grpForm.name} onChange={(e) => setGrpForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            <label className="flex items-center gap-1.5 text-xs">
+                                <input type="checkbox" checked={grpForm.affects_gross_profit} onChange={(e) => setGrpForm((p) => ({ ...p, affects_gross_profit: e.target.checked }))} />
+                                <span>Affects Gross Profit</span>
+                            </label>
+                            <button type="submit" className={btnIndigoCls}>+ Create Group</button>
+                        </form>
+                    )}
+
+                    <div className={cardCls}>
+                        <h2 className="mb-3 text-base font-bold text-slate-900">Tally Account Groups ({groups.length})</h2>
+                        <div className="divide-y divide-slate-100 text-xs">
+                            {groups.map((g) => (
+                                <div key={g.id} className="flex items-center justify-between py-2">
+                                    <div>
+                                        <span className="font-mono font-bold">{g.code}</span> · {g.name}{' '}
+                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{g.root_type}</span>
+                                    </div>
+                                    <button type="button" onClick={() => openGroupDrill(g)} className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 cursor-pointer">
+                                        Group Drill-Down
                                     </button>
-                                </td>
-                            </tr>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {openingModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(`/accounts/${openingModal.id}/opening-balance`, openingForm, {
+                                preserveScroll: true,
+                                onSuccess: () => setOpeningModal(null),
+                            });
+                        }}
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                    >
+                        <h3 className="text-sm font-bold">Set Opening Balance: {openingModal.code} · {openingModal.name}</h3>
+                        <div className="grid grid-cols-2 gap-2">
+                            <input required placeholder="Amount ₹" value={openingForm.amount} onChange={(e) => setOpeningForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                            <select value={openingForm.balance_type} onChange={(e) => setOpeningForm((p) => ({ ...p, balance_type: e.target.value }))} className={selectCls}>
+                                <option value="DR">DR (Debit)</option>
+                                <option value="CR">CR (Credit)</option>
+                            </select>
+                        </div>
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setOpeningModal(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                            <button type="submit" className={btnDarkCls}>Save Opening</button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {groupDrill && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <div className="max-h-[80vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between border-b pb-2">
+                            <h3 className="text-sm font-bold">Group Drill-Down: {groupDrill.title}</h3>
+                            <button type="button" onClick={() => setGroupDrill(null)} className="rounded bg-slate-100 px-3 py-1 cursor-pointer">Close</button>
+                        </div>
+                        {(groupDrill.data?.accounts ?? groupDrill.data?.ledgers ?? []).map((row: any, i: number) => (
+                            <div key={i} className="flex justify-between py-1 border-b border-slate-100">
+                                <span>{row.code} · {row.name}</span>
+                                <span className="font-mono font-bold">{fmtINR(row.closing_balance_minor ?? row.balance_minor ?? 0)}</span>
+                            </div>
                         ))}
-                    </tbody>
-                </table>
-            </div>
+                    </div>
+                </div>
+            )}
 
             {ledgerModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
@@ -254,6 +480,113 @@ export function CoaPanel({
                     </div>
                 </div>
             )}
+        </div>
+    );
+}
+
+export function BudgetsPanel({
+    companyId = 0,
+    accounts = [],
+    costCentres = [],
+    budgets = [],
+    budgetVariances = [],
+}: {
+    companyId?: number;
+    accounts?: any[];
+    costCentres?: any[];
+    budgets?: any[];
+    budgetVariances?: any[];
+}) {
+    const [ccForm, setCcForm] = useState({ code: '', name: '', category: 'DEPARTMENT' });
+    const [budgetForm, setBudgetForm] = useState({
+        code: '',
+        name: '',
+        period_type: 'ANNUAL',
+        account_id: String(accounts[0]?.id ?? ''),
+        cost_centre_id: '',
+        amount: '100000',
+    });
+
+    return (
+        <div className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-2">
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        router.post('/accounts/cost-centres', { company_id: companyId, ...ccForm }, {
+                            preserveScroll: true,
+                            onSuccess: () => setCcForm({ code: '', name: '', category: 'DEPARTMENT' }),
+                        });
+                    }}
+                    className={`${cardCls} space-y-2.5`}
+                >
+                    <h2 className="text-sm font-bold text-slate-900">Cost Centres & Departments ({costCentres.length})</h2>
+                    <div className="grid grid-cols-3 gap-2">
+                        <input required placeholder="Code (CC-MKT)" value={ccForm.code} onChange={(e) => setCcForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                        <input required placeholder="Name (Marketing)" value={ccForm.name} onChange={(e) => setCcForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                        <input placeholder="Category" value={ccForm.category} onChange={(e) => setCcForm((p) => ({ ...p, category: e.target.value }))} className={inputCls} />
+                    </div>
+                    <button type="submit" className={btnDarkCls}>+ Add Cost Centre</button>
+                    <div className="divide-y divide-slate-100 text-xs">
+                        {costCentres.map((cc) => (
+                            <div key={cc.id} className="flex justify-between py-1">
+                                <span className="font-mono font-bold">{cc.code} · {cc.name}</span>
+                                <span className="text-slate-500">{cc.category}</span>
+                            </div>
+                        ))}
+                    </div>
+                </form>
+
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        router.post('/budgets', {
+                            company_id: companyId,
+                            ...budgetForm,
+                            account_id: Number(budgetForm.account_id || accounts[0]?.id),
+                            cost_centre_id: budgetForm.cost_centre_id ? Number(budgetForm.cost_centre_id) : null,
+                        }, { preserveScroll: true, onSuccess: () => setBudgetForm((p) => ({ ...p, code: '', name: '' })) });
+                    }}
+                    className={`${cardCls} space-y-2.5`}
+                >
+                    <h2 className="text-sm font-bold text-slate-900">Create Ledger / Cost-Centre Budget ({budgets.length})</h2>
+                    <div className="grid grid-cols-2 gap-2">
+                        <input required placeholder="Code (BUD-26)" value={budgetForm.code} onChange={(e) => setBudgetForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                        <input required placeholder="Budget Name" value={budgetForm.name} onChange={(e) => setBudgetForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                        <select value={budgetForm.period_type} onChange={(e) => setBudgetForm((p) => ({ ...p, period_type: e.target.value }))} className={selectCls}>
+                            <option value="ANNUAL">ANNUAL</option>
+                            <option value="QUARTERLY">QUARTERLY</option>
+                            <option value="MONTHLY">MONTHLY</option>
+                        </select>
+                        <select value={budgetForm.account_id} onChange={(e) => setBudgetForm((p) => ({ ...p, account_id: e.target.value }))} className={selectCls}>
+                            {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                        </select>
+                        <select value={budgetForm.cost_centre_id} onChange={(e) => setBudgetForm((p) => ({ ...p, cost_centre_id: e.target.value }))} className={selectCls}>
+                            <option value="">All Cost Centres</option>
+                            {costCentres.map((cc) => <option key={cc.id} value={cc.id}>{cc.code} · {cc.name}</option>)}
+                        </select>
+                        <input required placeholder="Budget Limit ₹" value={budgetForm.amount} onChange={(e) => setBudgetForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                    </div>
+                    <button type="submit" disabled={accounts.length === 0} className={btnEmeraldCls}>+ Create Budget</button>
+                </form>
+            </div>
+
+            <div className={cardCls}>
+                <h2 className="mb-3 text-base font-bold text-slate-900">Budget vs Actual Variance ({budgetVariances.length})</h2>
+                <div className="space-y-3 text-xs">
+                    {budgetVariances.length === 0 && <p className="py-4 text-center text-slate-500">No budgets configured for active FY yet.</p>}
+                    {budgetVariances.map((bv, idx) => (
+                        <div key={idx} className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                            <div className="flex justify-between font-bold text-slate-900">
+                                <span>{bv.budget?.code} · {bv.budget?.name} ({bv.budget?.period_type})</span>
+                                <span className="font-mono">
+                                    Budget: {fmtINR(bv.total_budget_minor ?? 0)} · Actual: {fmtINR(bv.total_actual_minor ?? 0)}
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
         </div>
     );
 }

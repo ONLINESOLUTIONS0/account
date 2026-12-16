@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
+import SimpleNav from '../../Components/SimpleNav';
 import { getLabels } from '../../i18n/labels';
 import { fmtINR } from '../../lib/format';
 
@@ -50,6 +51,7 @@ export default function MoneyOut({
     return (
         <AppShell>
             <div className="space-y-6">
+                <SimpleNav />
                 <div className="flex items-center justify-between">
                     <Link
                         href="/simple"

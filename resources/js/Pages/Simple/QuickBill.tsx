@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, MessageCircle, Plus, Trash2, UserPlus } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
+import SimpleNav from '../../Components/SimpleNav';
 import { getLabels } from '../../i18n/labels';
 import { buildWhatsAppShareUrl, fmtINR } from '../../lib/format';
 
@@ -136,6 +137,7 @@ export default function QuickBill({
     return (
         <AppShell>
             <div className="space-y-6">
+                <SimpleNav />
                 <div className="flex items-center justify-between">
                     <Link
                         href="/simple"

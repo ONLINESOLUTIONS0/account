@@ -18,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -49,6 +50,14 @@ final class AuthController extends Controller
         }
 
         $request->session()->regenerate();
+
+        $intended = (string) $request->session()->get('url.intended', '');
+        $intendedPath = $intended !== '' ? (string) parse_url($intended, PHP_URL_PATH) : '';
+        if ($intendedPath === '' || in_array($intendedPath, ['/pos', '/login', '/register', '/logout'], true)) {
+            $request->session()->forget('url.intended');
+
+            return redirect()->route('dashboard');
+        }
 
         return redirect()->intended(route('dashboard'));
     }
@@ -243,6 +252,66 @@ final class AuthController extends Controller
         $request->session()->put('active_fy_id', $fy->id);
 
         return back();
+    }
+
+    public function createCompany(Request $request, OrganizationService $org): RedirectResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:24'],
+            'name' => ['required', 'string', 'max:180'],
+            'state_code' => ['required', 'string', 'max:10'],
+            'pan' => ['nullable', 'string', 'max:20'],
+            'gst_scheme' => ['nullable', 'in:REGULAR,COMPOSITION,UNREGISTERED'],
+            'ho_gstin' => ['nullable', 'string', 'max:20'],
+            'fy_code' => ['nullable', 'string', 'max:20'],
+            'fy_start_date' => ['nullable', 'date_format:Y-m-d'],
+            'fy_end_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+
+        $boot = $org->createCompany(
+            code: $data['code'],
+            name: $data['name'],
+            stateCode: $data['state_code'],
+            pan: $data['pan'] ?? null,
+            gstScheme: $data['gst_scheme'] ?? 'REGULAR',
+            hoGstin: $data['ho_gstin'] ?? null,
+            fyCode: $data['fy_code'] ?? '2026-27',
+            fyStartDate: $data['fy_start_date'] ?? '2026-04-01',
+            fyEndDate: $data['fy_end_date'] ?? '2027-03-31',
+            actor: $user->email,
+        );
+
+        $org->attachUserToCompany(
+            companyId: $boot['company']->id,
+            userId: $user->id,
+            userEmail: $user->email,
+            roleCode: 'ADMIN',
+            defaultBranchId: $boot['branch']->id,
+            actor: $user->email,
+        );
+
+        $request->session()->put('active_company_id', $boot['company']->id);
+        $request->session()->forget(['active_branch_id', 'active_fy_id']);
+
+        return redirect()->route('dashboard')->with('flash', "Created and switched to {$boot['company']->name}.");
+    }
+
+    public function changePassword(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', 'confirmed', Password::min(8)],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $user->password = $data['password'];
+        $user->save();
+
+        return back()->with('flash', 'Password updated successfully.');
     }
 
     public function apiLogin(Request $request): JsonResponse

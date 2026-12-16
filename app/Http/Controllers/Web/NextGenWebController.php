@@ -244,6 +244,151 @@ final class NextGenWebController extends Controller
         return back()->with('flash', "Consolidation Group {$group->name} created with active entity as Parent.");
     }
 
+    public function syncIms(Request $request, TenantContext $ctx, DpiAndMessagingService $dpi): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        $branch = $resolved['branch'];
+        abort_unless($company && $branch, 403);
+
+        $data = $request->validate([
+            'supplies_json' => ['required', 'string'],
+            'as_of_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $supplies = json_decode($data['supplies_json'], true);
+        if (! is_array($supplies) || count($supplies) === 0) {
+            return back()->withErrors(['ims' => 'Provide a valid non-empty JSON array of IMS supplier invoices.']);
+        }
+
+        try {
+            $res = $dpi->syncImsSupplies($company->id, $branch->id, $supplies, $data['as_of_date'] ?? null);
+
+            return back()->with('flash', 'Synced '.count($res).' IMS supplier invoice(s).');
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['ims' => $e->getMessage()]);
+        }
+    }
+
+    public function fetchAaFeed(Request $request, int $consentId, TenantContext $ctx, DpiAndMessagingService $dpi): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'transactions_json' => ['required', 'string'],
+        ]);
+
+        $txns = json_decode($data['transactions_json'], true);
+        if (! is_array($txns) || count($txns) === 0) {
+            return back()->withErrors(['intelligence' => 'Provide a valid non-empty JSON array of FI transactions.']);
+        }
+
+        try {
+            $res = $dpi->fetchAaFeedAndReconcile($company->id, $consentId, $txns, $this->actorEmail($request));
+
+            return back()->with('flash', 'AA Feed fetched & reconciled ('.($res['imported_count'] ?? 0).' lines, '.($res['auto_matched'] ?? 0).' matched).');
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['intelligence' => $e->getMessage()]);
+        }
+    }
+
+    public function dispatchEInvoiceDpi(Request $request, int $documentId, TenantContext $ctx, DpiAndMessagingService $dpi): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        try {
+            $log = $dpi->dispatchEInvoiceViaGateway($company->id, $documentId, $this->actorEmail($request));
+
+            return back()->with('flash', "DPI Gateway dispatched e-Invoice ({$log->status}).");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['document' => $e->getMessage()]);
+        }
+    }
+
+    public function evaluateScheme(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): JsonResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'item_id' => ['required', 'integer'],
+            'order_qty' => ['required', 'numeric', 'gt:0'],
+            'unit_price' => ['required', 'string'],
+            'as_of_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        $res = $dist->evaluateSchemes(
+            companyId: $company->id,
+            itemId: (int) $data['item_id'],
+            orderQty: (string) $data['order_qty'],
+            unitPriceMinor: Money::toMinor($data['unit_price']),
+            asOfDate: $data['as_of_date'],
+        );
+
+        return response()->json(['data' => $res]);
+    }
+
+    public function claimScheme(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'scheme_id' => ['required', 'integer'],
+            'claim_amount' => ['required', 'string'],
+            'claim_date' => ['required', 'date_format:Y-m-d'],
+            'party_id' => ['nullable', 'integer'],
+        ]);
+
+        try {
+            $claim = $dist->recordSchemeClaim(
+                companyId: $company->id,
+                schemeId: (int) $data['scheme_id'],
+                claimAmountMinor: Money::toMinor($data['claim_amount']),
+                claimDate: $data['claim_date'],
+                partyId: ! empty($data['party_id']) ? (int) $data['party_id'] : null,
+            );
+
+            return back()->with('flash', "Recorded scheme claim #{$claim->id}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['distribution' => $e->getMessage()]);
+        }
+    }
+
+    public function createWorkCentre(Request $request, TenantContext $ctx, LandedCostAndMrpService $lc): RedirectResponse
+    {
+        $resolved = $ctx->resolveForRequest($request);
+        $company = $resolved['company'];
+        abort_unless($company !== null, 403);
+
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:32'],
+            'name' => ['required', 'string', 'max:150'],
+            'hourly_cost' => ['nullable', 'string'],
+            'daily_capacity_hours' => ['nullable', 'numeric', 'gt:0'],
+        ]);
+
+        try {
+            $wc = $lc->createWorkCentre(
+                companyId: $company->id,
+                code: $data['code'],
+                name: $data['name'],
+                hourlyCostMinor: Money::toMinor((string) ($data['hourly_cost'] ?? '0')),
+                dailyCapacityHours: (string) ($data['daily_capacity_hours'] ?? '8.00'),
+            );
+
+            return back()->with('flash', "Work centre {$wc->code} created.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['consolidation' => $e->getMessage()]);
+        }
+    }
+
     public function assignLotBin(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): RedirectResponse
     {
         $resolved = $ctx->resolveForRequest($request);

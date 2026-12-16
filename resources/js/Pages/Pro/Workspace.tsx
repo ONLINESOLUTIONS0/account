@@ -5,7 +5,10 @@ import {
     BookOpen,
     Boxes,
     Building2,
+    ChevronDown,
+    ChevronRight,
     Clock,
+    Factory,
     FileSpreadsheet,
     FileText,
     Landmark,
@@ -13,8 +16,10 @@ import {
     Lock,
     Network,
     Package,
+    PieChart,
     Plus,
     Receipt,
+    Repeat,
     RotateCcw,
     Scale,
     ShieldCheck,
@@ -28,7 +33,8 @@ import AppShell from '../../Components/AppShell';
 import { ProAssetsPayrollPanel } from '../../Components/Pro/ProAssetsPayrollPanel';
 import { ProBankingPanel } from '../../Components/Pro/ProBankingPanel';
 import { ProEnterprisePanel } from '../../Components/Pro/ProEnterprisePanel';
-import { ConsolidationPanel, DistributionPanel, IntelligencePanel } from '../../Components/Pro/ProNextGenPanels';
+import { ProManufacturingPanel } from '../../Components/Pro/ProManufacturingPanel';
+import { ConsolidationPanel, DistributionPanel, IntelligencePanel, RecurringPanel } from '../../Components/Pro/ProNextGenPanels';
 import {
     AgingPanel,
     DocumentsPanel,
@@ -36,30 +42,63 @@ import {
     PartiesPanel,
     TaxPanel,
 } from '../../Components/Pro/ProOpsPanels';
-import { AuditPanel, BalanceSheetPanel, CoaPanel, PnlPanel } from '../../Components/Pro/ProReportsPanels';
+import { AuditPanel, BalanceSheetPanel, BudgetsPanel, CoaPanel, PnlPanel } from '../../Components/Pro/ProReportsPanels';
 import { fmtINR } from '../../lib/format';
 
-const SECTIONS = [
-    { key: 'overview', label: 'Overview', icon: Activity },
-    { key: 'voucher', label: 'Voucher Entry (F4–F9)', icon: Plus },
-    { key: 'daybook', label: 'Day Book', icon: BookOpen },
-    { key: 'parties', label: 'Parties & Credit', icon: Users },
-    { key: 'documents', label: 'Invoices & Pipelines', icon: FileText },
-    { key: 'aging', label: 'Aging & MSME 43B(h)', icon: Clock },
-    { key: 'inventory', label: 'Inventory & Godowns', icon: Package },
-    { key: 'distribution', label: 'Distribution & Schemes', icon: Truck },
-    { key: 'intelligence', label: 'AI Intelligence & IMS', icon: Sparkles },
-    { key: 'consolidation', label: 'Consolidation & ERP', icon: Network },
-    { key: 'tax', label: 'GST, e-Invoice & TDS', icon: Receipt },
-    { key: 'banking', label: 'Banking, BRS & FX', icon: Landmark },
-    { key: 'assets', label: 'Fixed Assets & Dep', icon: Boxes },
-    { key: 'payroll', label: 'Payroll & Statutory', icon: Wallet },
-    { key: 'trial', label: 'Trial Balance', icon: Scale },
-    { key: 'pnl', label: 'Profit & Loss', icon: FileSpreadsheet },
-    { key: 'bs', label: 'Balance Sheet', icon: Layers },
-    { key: 'coa', label: 'Chart of Accounts', icon: Building2 },
-    { key: 'audit', label: 'MCA Audit Log', icon: ShieldCheck },
-    { key: 'enterprise', label: 'RBAC, DPDP & Backups', icon: Lock },
+const SIDEBAR_GROUPS = [
+    {
+        id: 'books',
+        label: 'Core Books & Vouchers',
+        items: [
+            { key: 'overview', label: 'Overview', icon: Activity },
+            { key: 'voucher', label: 'Voucher Entry (F4–F9)', icon: Plus },
+            { key: 'daybook', label: 'Day Book', icon: BookOpen },
+            { key: 'recurring', label: 'Recurring Schedules', icon: Repeat },
+        ],
+    },
+    {
+        id: 'sales',
+        label: 'Parties, Billing & Receivables',
+        items: [
+            { key: 'parties', label: 'Parties & Credit', icon: Users },
+            { key: 'documents', label: 'Invoices & Pipelines', icon: FileText },
+            { key: 'aging', label: 'Aging & MSME 43B(h)', icon: Clock },
+        ],
+    },
+    {
+        id: 'inventory_mfg',
+        label: 'Inventory, Mfg & Distribution',
+        items: [
+            { key: 'inventory', label: 'Inventory & Godowns', icon: Package },
+            { key: 'manufacturing', label: 'Manufacturing & Job Work', icon: Factory },
+            { key: 'distribution', label: 'Distribution & Schemes', icon: Truck },
+        ],
+    },
+    {
+        id: 'treasury_tax',
+        label: 'Treasury, Tax & People',
+        items: [
+            { key: 'banking', label: 'Banking, BRS & FX', icon: Landmark },
+            { key: 'tax', label: 'GST, e-Invoice & TDS', icon: Receipt },
+            { key: 'assets', label: 'Fixed Assets & Dep', icon: Boxes },
+            { key: 'payroll', label: 'Payroll & Statutory', icon: Wallet },
+        ],
+    },
+    {
+        id: 'reports_ctrl',
+        label: 'Statements, Budgets & Controls',
+        items: [
+            { key: 'trial', label: 'Trial Balance', icon: Scale },
+            { key: 'pnl', label: 'P&L, Cash & Funds Flow', icon: FileSpreadsheet },
+            { key: 'bs', label: 'Balance Sheet', icon: Layers },
+            { key: 'coa', label: 'Chart of Accounts', icon: Building2 },
+            { key: 'budgets', label: 'Budgets & Cost Centres', icon: PieChart },
+            { key: 'intelligence', label: 'AI Intelligence & IMS', icon: Sparkles },
+            { key: 'consolidation', label: 'Consolidation & ERP', icon: Network },
+            { key: 'audit', label: 'MCA Audit Log', icon: ShieldCheck },
+            { key: 'enterprise', label: 'Branches, RBAC & Backups', icon: Lock },
+        ],
+    },
 ] as const;
 
 const VOUCHER_TYPES = [
@@ -87,23 +126,33 @@ export default function ProWorkspace(props: Record<string, any>) {
         accounts = [],
         groups = [],
         costCentres = [],
+        budgets = [],
+        budgetVariances = [],
         parties = [],
         documents = [],
         units = [],
+        unitConversions = [],
         godowns = [],
+        priceLists = [],
         items = [],
         stockLots = [],
         stockSummary,
         stockAgeing,
         reorderAlerts = [],
         expiryAlerts = [],
+        boms = [],
+        jobWorkOrders = [],
+        workCentres = [],
         warehouseBins = [],
         tradeSchemes = [],
         salesRoutes = [],
+        recurringTemplates = [],
         aiOcrDocuments = [],
         aiAnomalyAlerts = [],
         cashForecast,
         imsActions = [],
+        imsRiskAlerts = [],
+        dpiSyncLogs = [],
         aaConsents = [],
         outboundMessages = [],
         companyGroups = [],
@@ -114,12 +163,17 @@ export default function ProWorkspace(props: Record<string, any>) {
         mrpRuns = [],
         trialBalance,
         profitAndLoss,
+        comparativePnl,
         balanceSheet,
+        cashFlow,
+        cashFlowDirect,
+        fundsFlow,
         ratios,
         dayBook = [],
         arAging,
         apAging,
         msmeCompliance,
+        salesmanSummary = [],
         taxFilters,
         gstr1,
         gstr3b,
@@ -129,16 +183,21 @@ export default function ProWorkspace(props: Record<string, any>) {
         form26q,
         clause44,
         tdsSections = [],
+        tdsLowerCerts = [],
+        gstRateSlabs = [],
+        compositionTax,
         bankAccounts = [],
         selectedBankAccountId,
         bankMappers = [],
         bankStatementLines = [],
         recentLedgerEntries = [],
         brsReport,
+        chequeBooks = [],
         cheques = [],
         upiRequests = [],
         fxSummary,
         assetRegister,
+        assetCategories = [],
         itDepSchedule,
         payrollSummary,
         auditVerification,
@@ -146,6 +205,15 @@ export default function ProWorkspace(props: Record<string, any>) {
         auditDiffs = [],
         enterpriseSummary,
     } = props;
+
+    const [openGroupIds, setOpenGroupIds] = useState<string[]>(() => {
+        const activeGroup = SIDEBAR_GROUPS.find((g) => g.items.some((it) => it.key === activeSection));
+        return activeGroup ? [activeGroup.id, 'books'] : ['books', 'sales'];
+    });
+    const [dayBookFilter, setDayBookFilter] = useState<string>('ALL');
+
+    const toggleGroup = (id: string) =>
+        setOpenGroupIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
     const [voucherType, setVoucherType] = useState('JOURNAL');
     const [voucherDate, setVoucherDate] = useState(activeFy?.start_date ?? '2026-04-01');
@@ -189,7 +257,6 @@ export default function ProWorkspace(props: Record<string, any>) {
         });
     };
 
-    // TallyPrime F4-F9, Alt+C, and Ctrl+A shortcuts in Pro Workspace
     useEffect(() => {
         const fMap: Record<string, string> = {
             F4: 'CONTRA',
@@ -231,11 +298,16 @@ export default function ProWorkspace(props: Record<string, any>) {
         [documents]
     );
 
+    const filteredDayBook = useMemo(
+        () => (dayBookFilter === 'ALL' ? dayBook : dayBook.filter((v: any) => v.voucher_type === dayBookFilter)),
+        [dayBook, dayBookFilter]
+    );
+
     return (
         <AppShell>
             <div className="grid gap-6 lg:grid-cols-12">
-                <aside className="space-y-1 rounded-2xl border border-slate-200 bg-white p-3 lg:col-span-3">
-                    <div className="flex items-center justify-between px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                <aside className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 lg:col-span-3 h-fit">
+                    <div className="flex items-center justify-between px-2 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
                         <span>Pro / CA Modules</span>
                         <button
                             type="button"
@@ -246,20 +318,40 @@ export default function ProWorkspace(props: Record<string, any>) {
                             Alt+C Ledger
                         </button>
                     </div>
-                    {SECTIONS.map((s) => {
-                        const Icon = s.icon;
-                        const active = activeSection === s.key;
+
+                    {SIDEBAR_GROUPS.map((grp) => {
+                        const isOpen = openGroupIds.includes(grp.id) || grp.items.some((it) => it.key === activeSection);
                         return (
-                            <Link
-                                key={s.key}
-                                href={`/pro/${s.key}`}
-                                className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                                    active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                                }`}
-                            >
-                                <Icon className="h-4 w-4" />
-                                <span>{s.label}</span>
-                            </Link>
+                            <div key={grp.id} className="space-y-0.5 border-t border-slate-100 pt-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => toggleGroup(grp.id)}
+                                    className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 hover:bg-slate-50 cursor-pointer"
+                                >
+                                    <span>{grp.label}</span>
+                                    {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                </button>
+                                {isOpen && (
+                                    <div className="space-y-0.5">
+                                        {grp.items.map((s) => {
+                                            const Icon = s.icon;
+                                            const active = activeSection === s.key;
+                                            return (
+                                                <Link
+                                                    key={s.key}
+                                                    href={`/pro/${s.key}`}
+                                                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                                                        active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                                                    }`}
+                                                >
+                                                    <Icon className="h-4 w-4 shrink-0" />
+                                                    <span>{s.label}</span>
+                                                </Link>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
                         );
                     })}
                 </aside>
@@ -331,34 +423,16 @@ export default function ProWorkspace(props: Record<string, any>) {
                             </div>
 
                             <div className="grid gap-3 sm:grid-cols-4">
-                                <input
-                                    type="date"
-                                    required
-                                    value={voucherDate}
-                                    onChange={(e) => setVoucherDate(e.target.value)}
-                                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                                />
-                                <input
-                                    placeholder="Ref / Bill No (Optional)"
-                                    value={referenceNo}
-                                    onChange={(e) => setReferenceNo(e.target.value)}
-                                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                                />
-                                <input
-                                    placeholder="Narration"
-                                    value={narration}
-                                    onChange={(e) => setNarration(e.target.value)}
-                                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
-                                />
+                                <input type="date" required value={voucherDate} onChange={(e) => setVoucherDate(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                                <input placeholder="Ref / Bill No (Optional)" value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                                <input placeholder="Narration" value={narration} onChange={(e) => setNarration(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
                             </div>
 
                             {lines.map((line, i) => (
                                 <div key={i} className="grid gap-2 sm:grid-cols-12 items-center">
                                     <select
                                         value={line.entry_type}
-                                        onChange={(e) =>
-                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, entry_type: e.target.value } : r)))
-                                        }
+                                        onChange={(e) => setLines((p) => p.map((r, idx) => (idx === i ? { ...r, entry_type: e.target.value } : r)))}
                                         className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold sm:col-span-1"
                                     >
                                         <option value="DR">DR</option>
@@ -366,29 +440,21 @@ export default function ProWorkspace(props: Record<string, any>) {
                                     </select>
                                     <select
                                         value={line.account_id}
-                                        onChange={(e) =>
-                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, account_id: e.target.value } : r)))
-                                        }
+                                        onChange={(e) => setLines((p) => p.map((r, idx) => (idx === i ? { ...r, account_id: e.target.value } : r)))}
                                         className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs sm:col-span-5"
                                     >
                                         {accounts.map((a: any) => (
-                                            <option key={a.id} value={a.id}>
-                                                {a.code} · {a.name}
-                                            </option>
+                                            <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
                                         ))}
                                     </select>
                                     <select
                                         value={line.cost_centre_id}
-                                        onChange={(e) =>
-                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, cost_centre_id: e.target.value } : r)))
-                                        }
+                                        onChange={(e) => setLines((p) => p.map((r, idx) => (idx === i ? { ...r, cost_centre_id: e.target.value } : r)))}
                                         className="rounded-lg border border-slate-300 px-2 py-2 text-xs sm:col-span-2"
                                     >
                                         <option value="">No Cost Ctr</option>
                                         {costCentres.map((cc: any) => (
-                                            <option key={cc.id} value={cc.id}>
-                                                {cc.code} · {cc.name}
-                                            </option>
+                                            <option key={cc.id} value={cc.id}>{cc.code} · {cc.name}</option>
                                         ))}
                                     </select>
                                     <input
@@ -397,9 +463,7 @@ export default function ProWorkspace(props: Record<string, any>) {
                                         required
                                         placeholder="Amount ₹"
                                         value={line.amount}
-                                        onChange={(e) =>
-                                            setLines((p) => p.map((r, idx) => (idx === i ? { ...r, amount: e.target.value } : r)))
-                                        }
+                                        onChange={(e) => setLines((p) => p.map((r, idx) => (idx === i ? { ...r, amount: e.target.value } : r)))}
                                         className="rounded-lg border border-slate-300 px-2.5 py-2 text-right font-mono text-xs sm:col-span-3"
                                     />
                                     <button
@@ -417,12 +481,7 @@ export default function ProWorkspace(props: Record<string, any>) {
                             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        setLines((p) => [
-                                            ...p,
-                                            { account_id: String(accounts[0]?.id ?? ''), entry_type: 'CR', amount: '', cost_centre_id: '' },
-                                        ])
-                                    }
+                                    onClick={() => setLines((p) => [...p, { account_id: String(accounts[0]?.id ?? ''), entry_type: 'CR', amount: '', cost_centre_id: '' }])}
                                     className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
                                 >
                                     + Add Line
@@ -446,17 +505,47 @@ export default function ProWorkspace(props: Record<string, any>) {
                     )}
 
                     {activeSection === 'daybook' && (
-                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                            <h2 className="mb-3 text-base font-bold">Day Book ({dayBook.length})</h2>
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="text-base font-bold">Day Book ({filteredDayBook.length})</h2>
+                                <select
+                                    aria-label="Filter Day Book by Voucher Type"
+                                    value={dayBookFilter}
+                                    onChange={(e) => setDayBookFilter(e.target.value)}
+                                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
+                                >
+                                    <option value="ALL">All Types ({dayBook.length})</option>
+                                    {VOUCHER_TYPES.map((vt) => <option key={vt} value={vt}>{vt}</option>)}
+                                </select>
+                            </div>
                             <div className="divide-y divide-slate-100 text-xs">
-                                {dayBook.map((v: any) => (
-                                    <div key={v.id} className="flex items-center justify-between py-2.5">
+                                {filteredDayBook.map((v: any) => (
+                                    <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                                         <div>
-                                            <span className="font-mono font-bold">{v.voucher_no}</span> · {v.voucher_date} · {v.voucher_type}
+                                            <span className="font-mono font-bold">{v.voucher_no}</span> · {v.voucher_date} · {v.voucher_type}{' '}
+                                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{v.status}</span>
                                             <div className="text-slate-500">{v.narration}</div>
                                         </div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-1.5">
                                             <span className="font-bold">{fmtINR(v.total_dr_minor)}</span>
+                                            {(v.status === 'DRAFT' || v.status === 'PENDING_APPROVAL') && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => router.post(`/vouchers/${v.id}/approve`, {}, { preserveScroll: true })}
+                                                        className="rounded bg-emerald-100 px-2 py-1 font-semibold text-emerald-800 cursor-pointer"
+                                                    >
+                                                        Approve & Post
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => router.post(`/vouchers/${v.id}/cancel`, { reason: 'Cancelled from Day Book' }, { preserveScroll: true })}
+                                                        className="rounded bg-rose-50 px-2 py-1 font-semibold text-rose-700 cursor-pointer"
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                </>
+                                            )}
                                             {v.status === 'POSTED' && (
                                                 <button
                                                     type="button"
@@ -471,6 +560,26 @@ export default function ProWorkspace(props: Record<string, any>) {
                                 ))}
                             </div>
                         </div>
+                    )}
+
+                    {activeSection === 'recurring' && (
+                        <RecurringPanel
+                            companyId={company.id}
+                            fyStart={activeFy.start_date}
+                            recurringTemplates={recurringTemplates}
+                            parties={parties}
+                            accounts={accounts}
+                        />
+                    )}
+
+                    {activeSection === 'budgets' && (
+                        <BudgetsPanel
+                            companyId={company.id}
+                            accounts={accounts}
+                            costCentres={costCentres}
+                            budgets={budgets}
+                            budgetVariances={budgetVariances}
+                        />
                     )}
 
                     {activeSection === 'trial' && trialBalance && (
@@ -499,7 +608,15 @@ export default function ProWorkspace(props: Record<string, any>) {
                         </div>
                     )}
 
-                    {activeSection === 'pnl' && <PnlPanel profitAndLoss={profitAndLoss} />}
+                    {activeSection === 'pnl' && (
+                        <PnlPanel
+                            profitAndLoss={profitAndLoss}
+                            comparativePnl={comparativePnl}
+                            cashFlow={cashFlow}
+                            cashFlowDirect={cashFlowDirect}
+                            fundsFlow={fundsFlow}
+                        />
+                    )}
                     {activeSection === 'bs' && <BalanceSheetPanel balanceSheet={balanceSheet} />}
                     {activeSection === 'coa' && (
                         <CoaPanel companyId={company.id} financialYearId={activeFy.id} accounts={accounts} groups={groups} />
@@ -507,7 +624,9 @@ export default function ProWorkspace(props: Record<string, any>) {
                     {activeSection === 'audit' && (
                         <AuditPanel auditVerification={auditVerification} auditLogs={auditLogs} auditDiffs={auditDiffs} />
                     )}
-                    {activeSection === 'parties' && <PartiesPanel companyId={company.id} parties={parties} />}
+                    {activeSection === 'parties' && (
+                        <PartiesPanel companyId={company.id} fyStart={activeFy.start_date} parties={parties} />
+                    )}
                     {activeSection === 'documents' && (
                         <DocumentsPanel
                             companyId={company.id}
@@ -518,10 +637,17 @@ export default function ProWorkspace(props: Record<string, any>) {
                             parties={parties}
                             accounts={accounts}
                             items={items}
+                            assetCategories={assetCategories}
+                            bankAccounts={bankAccounts}
                         />
                     )}
                     {activeSection === 'aging' && (
-                        <AgingPanel arAging={arAging} apAging={apAging} msmeCompliance={msmeCompliance} />
+                        <AgingPanel
+                            arAging={arAging}
+                            apAging={apAging}
+                            msmeCompliance={msmeCompliance}
+                            salesmanSummary={salesmanSummary}
+                        />
                     )}
                     {activeSection === 'inventory' && (
                         <InventoryPanel
@@ -530,11 +656,26 @@ export default function ProWorkspace(props: Record<string, any>) {
                             fyStart={activeFy.start_date}
                             items={items}
                             units={units}
+                            unitConversions={unitConversions}
                             godowns={godowns}
+                            priceLists={priceLists}
                             stockSummary={stockSummary}
                             stockAgeing={stockAgeing}
                             reorderAlerts={reorderAlerts}
                             expiryAlerts={expiryAlerts}
+                        />
+                    )}
+                    {activeSection === 'manufacturing' && (
+                        <ProManufacturingPanel
+                            companyId={company.id}
+                            fyStart={activeFy.start_date}
+                            items={items}
+                            godowns={godowns}
+                            parties={parties}
+                            boms={boms}
+                            jobWorkOrders={jobWorkOrders}
+                            workCentres={workCentres}
+                            mrpRuns={mrpRuns}
                         />
                     )}
                     {activeSection === 'distribution' && (
@@ -556,6 +697,8 @@ export default function ProWorkspace(props: Record<string, any>) {
                             aiAnomalyAlerts={aiAnomalyAlerts}
                             cashForecast={cashForecast}
                             imsActions={imsActions}
+                            imsRiskAlerts={imsRiskAlerts}
+                            dpiSyncLogs={dpiSyncLogs}
                             aaConsents={aaConsents}
                             outboundMessages={outboundMessages}
                             bankAccounts={bankAccounts}
@@ -576,6 +719,7 @@ export default function ProWorkspace(props: Record<string, any>) {
                             consolidatedReport={consolidatedReport}
                             revenueSchedules={revenueSchedules}
                             landedCostVouchers={landedCostVouchers}
+                            workCentres={workCentres}
                             mrpRuns={mrpRuns}
                         />
                     )}
@@ -595,6 +739,12 @@ export default function ProWorkspace(props: Record<string, any>) {
                             form26q={form26q}
                             clause44={clause44}
                             tdsSections={tdsSections}
+                            tdsLowerCerts={tdsLowerCerts}
+                            gstRateSlabs={gstRateSlabs}
+                            compositionTax={compositionTax}
+                            imsActions={imsActions}
+                            imsRiskAlerts={imsRiskAlerts}
+                            dpiSyncLogs={dpiSyncLogs}
                             parties={parties}
                             bankAccounts={bankAccounts}
                         />
@@ -613,6 +763,7 @@ export default function ProWorkspace(props: Record<string, any>) {
                             bankStatementLines={bankStatementLines}
                             recentLedgerEntries={recentLedgerEntries}
                             brsReport={brsReport}
+                            chequeBooks={chequeBooks}
                             cheques={cheques}
                             upiRequests={upiRequests}
                             fxSummary={fxSummary}
@@ -629,6 +780,7 @@ export default function ProWorkspace(props: Record<string, any>) {
                             accounts={accounts}
                             branches={branches}
                             bankAccounts={bankAccounts}
+                            documents={documents}
                             assetRegister={assetRegister}
                             itDepSchedule={itDepSchedule}
                             payrollSummary={payrollSummary}
@@ -639,6 +791,8 @@ export default function ProWorkspace(props: Record<string, any>) {
                             companyId={company.id}
                             branchId={activeBranch.id}
                             fyId={activeFy.id}
+                            fyStart={activeFy.start_date}
+                            branches={branches}
                             enterpriseSummary={enterpriseSummary}
                             documents={documents}
                         />
@@ -646,7 +800,6 @@ export default function ProWorkspace(props: Record<string, any>) {
                 </section>
             </div>
 
-            {/* Tally Alt+C Quick Create Ledger Modal */}
             {quickLedgerOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
                     <form
@@ -673,32 +826,14 @@ export default function ProWorkspace(props: Record<string, any>) {
                             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                         >
                             {groups.map((g: any) => (
-                                <option key={g.id} value={g.id}>
-                                    {g.name} ({g.root_type})
-                                </option>
+                                <option key={g.id} value={g.id}>{g.name} ({g.root_type})</option>
                             ))}
                         </select>
-                        <input
-                            required
-                            placeholder="Ledger Code (e.g. EXP-099)"
-                            value={newLedger.code}
-                            onChange={(e) => setNewLedger((p) => ({ ...p, code: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        />
-                        <input
-                            required
-                            placeholder="Ledger Name"
-                            value={newLedger.name}
-                            onChange={(e) => setNewLedger((p) => ({ ...p, name: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        />
+                        <input required placeholder="Ledger Code (e.g. EXP-099)" value={newLedger.code} onChange={(e) => setNewLedger((p) => ({ ...p, code: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                        <input required placeholder="Ledger Name" value={newLedger.name} onChange={(e) => setNewLedger((p) => ({ ...p, name: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
                         <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setQuickLedgerOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold cursor-pointer">
-                                Cancel
-                            </button>
-                            <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white cursor-pointer">
-                                Create Ledger
-                            </button>
+                            <button type="button" onClick={() => setQuickLedgerOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold cursor-pointer">Cancel</button>
+                            <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white cursor-pointer">Create Ledger</button>
                         </div>
                     </form>
                 </div>

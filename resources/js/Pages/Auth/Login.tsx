@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
-import { CheckCircle2, Sparkles, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { router, useForm, usePage } from '@inertiajs/react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Sparkles, UserPlus } from 'lucide-react';
 
 export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
-    const { errors } = usePage().props as { errors: Record<string, string> };
+    const { errors: sharedErrors } = usePage().props as { errors: Record<string, string> };
     const [tab, setTab] = useState<'login' | 'register'>('login');
+    const [showPassword, setShowPassword] = useState(false);
+    const [clientError, setClientError] = useState<string | null>(null);
 
-    const [loginForm, setLoginForm] = useState({ email: '', password: '', remember: true });
-    const [regForm, setRegForm] = useState({
+    const loginForm = useForm({ email: '', password: '', remember: true });
+    const demoForm = useForm({});
+    const regForm = useForm({
         name: '',
         email: '',
         password: '',
@@ -18,17 +21,67 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
         locale: 'hinglish' as 'en' | 'hi' | 'hinglish',
     });
 
+    useEffect(() => {
+        const offHttp = router.on('httpException', (event) => {
+            const status = event.detail.response.status;
+            if (status === 419) {
+                setClientError('Session expired (419). Please refresh the page and sign in again.');
+            } else {
+                setClientError(`Unexpected server response (${status}). Please try again or refresh the page.`);
+            }
+            return false;
+        });
+        const offNet = router.on('networkError', () => {
+            setClientError('Network or connection error while signing in. Check your connection and try again.');
+            return false;
+        });
+        return () => {
+            offHttp();
+            offNet();
+        };
+    }, []);
+
     const handleLogin = (e: React.FormEvent) => {
         e.preventDefault();
-        router.post('/login', loginForm);
+        setClientError(null);
+        loginForm.post('/login', {
+            onError: (errs) => {
+                if (!Object.keys(errs).length) {
+                    setClientError('Sign-in failed. Please verify your email and password.');
+                }
+            },
+        });
+    };
+
+    const handleDemoLogin = () => {
+        setClientError(null);
+        demoForm.post('/demo-login', {
+            onError: () => setClientError('Demo sign-in could not be completed.'),
+        });
     };
 
     const handleRegister = (e: React.FormEvent) => {
         e.preventDefault();
-        router.post('/register', regForm);
+        setClientError(null);
+        regForm.post('/register', {
+            onError: (errs) => {
+                if (!Object.keys(errs).length) {
+                    setClientError('Could not create business workspace. Check all fields and try again.');
+                }
+            },
+        });
     };
 
-    const errorList = Object.values(errors ?? {}).filter(Boolean);
+    const errorList = Array.from(
+        new Set([
+            ...(clientError ? [clientError] : []),
+            ...Object.values(sharedErrors ?? {}),
+            ...Object.values(loginForm.errors ?? {}),
+            ...Object.values(regForm.errors ?? {}),
+        ].filter(Boolean)),
+    );
+
+    const anyProcessing = loginForm.processing || regForm.processing || demoForm.processing;
 
     return (
         <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 p-4">
@@ -70,8 +123,11 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                     <div className="mb-6 flex rounded-xl bg-slate-100 p-1 text-sm font-semibold">
                         <button
                             type="button"
-                            onClick={() => setTab('login')}
-                            className={`flex-1 rounded-lg py-2 cursor-pointer ${
+                            onClick={() => {
+                                setClientError(null);
+                                setTab('login');
+                            }}
+                            className={`flex-1 cursor-pointer rounded-lg py-2 ${
                                 tab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                             }`}
                         >
@@ -79,8 +135,11 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                         </button>
                         <button
                             type="button"
-                            onClick={() => setTab('register')}
-                            className={`flex-1 rounded-lg py-2 cursor-pointer ${
+                            onClick={() => {
+                                setClientError(null);
+                                setTab('register');
+                            }}
+                            className={`flex-1 cursor-pointer rounded-lg py-2 ${
                                 tab === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                             }`}
                         >
@@ -89,8 +148,12 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                     </div>
 
                     {errorList.length > 0 && (
-                        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
-                            {errorList.join(' | ')}
+                        <div
+                            role="alert"
+                            className="mb-4 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+                        >
+                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                            <div>{errorList.join(' | ')}</div>
                         </div>
                     )}
 
@@ -101,38 +164,63 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                 <input
                                     type="email"
                                     required
-                                    value={loginForm.email}
-                                    onChange={(e) => setLoginForm((p) => ({ ...p, email: e.target.value }))}
+                                    autoComplete="email"
+                                    value={loginForm.data.email}
+                                    onChange={(e) => loginForm.setData('email', e.target.value)}
                                     placeholder="you@business.com"
                                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-600"
                                 />
                             </div>
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-slate-600">Password</label>
-                                <input
-                                    type="password"
-                                    required
-                                    value={loginForm.password}
-                                    onChange={(e) => setLoginForm((p) => ({ ...p, password: e.target.value }))}
-                                    placeholder="••••••••"
-                                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-600"
-                                />
+                                <div className="relative">
+                                    <input
+                                        type={showPassword ? 'text' : 'password'}
+                                        required
+                                        autoComplete="current-password"
+                                        value={loginForm.data.password}
+                                        onChange={(e) => loginForm.setData('password', e.target.value)}
+                                        placeholder="••••••••"
+                                        className="w-full rounded-xl border border-slate-300 py-2.5 pl-3.5 pr-10 text-sm outline-none focus:border-emerald-600"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword((v) => !v)}
+                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                    >
+                                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                    </button>
+                                </div>
                             </div>
+                            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={loginForm.data.remember}
+                                    onChange={(e) => loginForm.setData('remember', e.target.checked)}
+                                    className="rounded border-slate-300"
+                                />
+                                <span>Keep me signed in on this browser</span>
+                            </label>
                             <button
                                 type="submit"
-                                className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                                disabled={anyProcessing}
+                                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
                             >
-                                Sign In
+                                {loginForm.processing && <Loader2 className="h-4 w-4 animate-spin" />}
+                                <span>{loginForm.processing ? 'Signing In...' : 'Sign In'}</span>
                             </button>
 
                             {canDemoLogin && (
                                 <div className="border-t border-slate-200 pt-4">
                                     <button
                                         type="button"
-                                        onClick={() => router.post('/demo-login')}
-                                        className="w-full rounded-xl border-2 border-emerald-600 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                        disabled={anyProcessing}
+                                        onClick={handleDemoLogin}
+                                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
                                     >
-                                        1-Click Demo Sign-In (Apex Enterprises)
+                                        {demoForm.processing && <Loader2 className="h-4 w-4 animate-spin" />}
+                                        <span>1-Click Demo Sign-In (Apex Enterprises)</span>
                                     </button>
                                 </div>
                             )}
@@ -143,8 +231,8 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                 <label className="mb-1 block text-xs font-semibold text-slate-600">Your Name</label>
                                 <input
                                     required
-                                    value={regForm.name}
-                                    onChange={(e) => setRegForm((p) => ({ ...p, name: e.target.value }))}
+                                    value={regForm.data.name}
+                                    onChange={(e) => regForm.setData('name', e.target.value)}
                                     placeholder="Ramesh Kumar"
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
@@ -153,8 +241,8 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                 <label className="mb-1 block text-xs font-semibold text-slate-600">Business / Shop Name</label>
                                 <input
                                     required
-                                    value={regForm.business_name}
-                                    onChange={(e) => setRegForm((p) => ({ ...p, business_name: e.target.value }))}
+                                    value={regForm.data.business_name}
+                                    onChange={(e) => regForm.setData('business_name', e.target.value)}
                                     placeholder="Kumar Traders"
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
@@ -163,10 +251,8 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-slate-600">Language</label>
                                     <select
-                                        value={regForm.locale}
-                                        onChange={(e) =>
-                                            setRegForm((p) => ({ ...p, locale: e.target.value as 'en' | 'hi' | 'hinglish' }))
-                                        }
+                                        value={regForm.data.locale}
+                                        onChange={(e) => regForm.setData('locale', e.target.value as 'en' | 'hi' | 'hinglish')}
                                         className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                     >
                                         <option value="hinglish">Hinglish</option>
@@ -177,10 +263,8 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-slate-600">Mode</label>
                                     <select
-                                        value={regForm.ui_mode}
-                                        onChange={(e) =>
-                                            setRegForm((p) => ({ ...p, ui_mode: e.target.value as 'SIMPLE' | 'PRO' }))
-                                        }
+                                        value={regForm.data.ui_mode}
+                                        onChange={(e) => regForm.setData('ui_mode', e.target.value as 'SIMPLE' | 'PRO')}
                                         className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                     >
                                         <option value="SIMPLE">Simple Mode</option>
@@ -193,37 +277,38 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                 <input
                                     type="email"
                                     required
-                                    value={regForm.email}
-                                    onChange={(e) => setRegForm((p) => ({ ...p, email: e.target.value }))}
+                                    value={regForm.data.email}
+                                    onChange={(e) => regForm.setData('email', e.target.value)}
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                                 <input
-                                    type="password"
+                                    type={showPassword ? 'text' : 'password'}
                                     required
                                     minLength={8}
                                     placeholder="Password (8+)"
-                                    value={regForm.password}
-                                    onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
+                                    value={regForm.data.password}
+                                    onChange={(e) => regForm.setData('password', e.target.value)}
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
                                 <input
-                                    type="password"
+                                    type={showPassword ? 'text' : 'password'}
                                     required
                                     minLength={8}
                                     placeholder="Confirm"
-                                    value={regForm.password_confirmation}
-                                    onChange={(e) => setRegForm((p) => ({ ...p, password_confirmation: e.target.value }))}
+                                    value={regForm.data.password_confirmation}
+                                    onChange={(e) => regForm.setData('password_confirmation', e.target.value)}
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
                             </div>
                             <button
                                 type="submit"
-                                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                                disabled={anyProcessing}
+                                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
                             >
-                                <UserPlus className="h-4 w-4" />
-                                <span>Start Free Workspace</span>
+                                {regForm.processing ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                                <span>{regForm.processing ? 'Creating Workspace...' : 'Start Free Workspace'}</span>
                             </button>
                         </form>
                     )}

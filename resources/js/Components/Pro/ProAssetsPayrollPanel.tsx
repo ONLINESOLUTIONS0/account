@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
-import { btnDarkCls, btnEmeraldCls, btnIndigoCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { ProSubTabs } from './ProSubTabs';
 
 export function ProAssetsPayrollPanel({
     mode,
@@ -13,6 +14,7 @@ export function ProAssetsPayrollPanel({
     accounts = [],
     branches = [],
     bankAccounts = [],
+    documents = [],
     assetRegister,
     itDepSchedule,
     payrollSummary,
@@ -26,6 +28,7 @@ export function ProAssetsPayrollPanel({
     accounts?: any[];
     branches?: any[];
     bankAccounts?: any[];
+    documents?: any[];
     assetRegister?: any;
     itDepSchedule?: any;
     payrollSummary?: any;
@@ -34,6 +37,9 @@ export function ProAssetsPayrollPanel({
     const categories = assetRegister?.categories ?? [];
     const assets = assetRegister?.assets ?? [];
     const cashOrVendorCreditors = accounts.filter((a) => ['CASH', 'BANK', 'PAYABLE', 'GENERAL'].includes(a.account_subtype));
+
+    const [assetTab, setAssetTab] = useState<'register' | 'depreciation' | 'categories'>('register');
+    const [payrollTab, setPayrollTab] = useState<'employees' | 'runs' | 'payslips'>('employees');
 
     const [assetForm, setAssetForm] = useState({
         category_id: String(categories[0]?.id ?? ''),
@@ -44,6 +50,21 @@ export function ProAssetsPayrollPanel({
         put_to_use_date: defaultDate,
         credit_account_id: String((cashOrVendorCreditors[0] ?? accounts[0])?.id ?? ''),
     });
+    const [catForm, setCatForm] = useState({
+        code: '',
+        name: '',
+        book_method: 'WDV',
+        useful_life_months: '60',
+        book_rate_bps: '4000',
+        it_act_block_name: 'Computers & Peripherals 40%',
+        it_act_rate_bps: '4000',
+    });
+    const [billCap, setBillCap] = useState({
+        document_id: String(documents[0]?.id ?? ''),
+        category_id: String(categories[0]?.id ?? ''),
+        asset_code: '',
+        asset_name: '',
+    });
     const [depPeriod, setDepPeriod] = useState({
         period_start: fyStart || defaultDate,
         period_end: fyEnd || defaultDate,
@@ -52,6 +73,12 @@ export function ProAssetsPayrollPanel({
     const [disposeProceeds, setDisposeProceeds] = useState('0');
     const [transferTarget, setTransferTarget] = useState<any | null>(null);
     const [toBranchId, setToBranchId] = useState(String(branches[0]?.id ?? branchId));
+    const [impairTarget, setImpairTarget] = useState<any | null>(null);
+    const [impairForm, setImpairForm] = useState({
+        impairment_date: defaultDate,
+        recoverable_amount: '0',
+        reason: 'Market value decline per AS-28',
+    });
 
     const employees = payrollSummary?.employees ?? [];
     const runs = payrollSummary?.runs ?? [];
@@ -64,6 +91,13 @@ export function ProAssetsPayrollPanel({
         date_of_joining: defaultDate,
         basic_monthly: '30000',
         tax_regime: 'NEW',
+    });
+    const [structForm, setStructForm] = useState({
+        employee_id: String(employees[0]?.id ?? ''),
+        effective_from: defaultDate,
+        basic_monthly: '35000',
+        hra_pct: '40',
+        special_allowance: '5000',
     });
     const [attForm, setAttForm] = useState({
         employee_id: String(employees[0]?.id ?? ''),
@@ -113,191 +147,239 @@ export function ProAssetsPayrollPanel({
                     </div>
                 </div>
 
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            router.post(
-                                '/fixed-assets',
-                                {
-                                    company_id: companyId,
-                                    branch_id: branchId,
-                                    financial_year_id: fyId,
-                                    ...assetForm,
-                                    category_id: Number(assetForm.category_id || categories[0]?.id),
-                                    credit_account_id: Number(assetForm.credit_account_id || accounts[0]?.id),
-                                },
-                                { preserveScroll: true, onSuccess: () => setAssetForm((p) => ({ ...p, asset_code: '', name: '', gross_cost: '' })) }
-                            );
-                        }}
-                        className={`${cardCls} space-y-2.5`}
-                    >
-                        <div className="flex items-center justify-between">
-                            <h2 className="text-sm font-bold text-slate-900">Register & Capitalize Fixed Asset</h2>
-                            {categories.length === 0 && (
+                <ProSubTabs
+                    active={assetTab}
+                    onChange={(k) => setAssetTab(k as any)}
+                    tabs={[
+                        { key: 'register', label: 'Assets, Capitalize & Impair', badge: assets.length },
+                        { key: 'depreciation', label: 'Books & IT Act Depreciation' },
+                        { key: 'categories', label: 'Categories & Capitalize From Bill', badge: categories.length },
+                    ]}
+                />
+
+                {assetTab === 'register' && (
+                    <div className="space-y-4">
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post(
+                                    '/fixed-assets',
+                                    {
+                                        company_id: companyId,
+                                        branch_id: branchId,
+                                        financial_year_id: fyId,
+                                        ...assetForm,
+                                        category_id: Number(assetForm.category_id || categories[0]?.id),
+                                        credit_account_id: Number(assetForm.credit_account_id || accounts[0]?.id),
+                                    },
+                                    { preserveScroll: true, onSuccess: () => setAssetForm((p) => ({ ...p, asset_code: '', name: '', gross_cost: '' })) }
+                                );
+                            }}
+                            className={`${cardCls} space-y-2.5`}
+                        >
+                            <div className="flex items-center justify-between">
+                                <h2 className="text-sm font-bold text-slate-900">Register & Capitalize Fixed Asset</h2>
+                                {categories.length === 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post('/fixed-assets/seed-categories', { company_id: companyId }, { preserveScroll: true })}
+                                        className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-700 cursor-pointer"
+                                    >
+                                        Seed Standard Categories
+                                    </button>
+                                )}
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                                <select required value={assetForm.category_id || String(categories[0]?.id ?? '')} onChange={(e) => setAssetForm((p) => ({ ...p, category_id: e.target.value }))} className={selectCls}>
+                                    {categories.length === 0 && <option value="">Seed categories first</option>}
+                                    {categories.map((c: any) => (
+                                        <option key={c.id} value={c.id}>{c.name} ({c.default_book_method})</option>
+                                    ))}
+                                </select>
+                                <input required placeholder="Asset Code (FA-002)" value={assetForm.asset_code} onChange={(e) => setAssetForm((p) => ({ ...p, asset_code: e.target.value }))} className={inputCls} />
+                                <input required placeholder="Asset Description" value={assetForm.name} onChange={(e) => setAssetForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                <input required placeholder="Gross Cost ₹" value={assetForm.gross_cost} onChange={(e) => setAssetForm((p) => ({ ...p, gross_cost: e.target.value }))} className={inputCls} />
+                                <input type="date" required value={assetForm.put_to_use_date} onChange={(e) => setAssetForm((p) => ({ ...p, put_to_use_date: e.target.value, purchase_date: e.target.value }))} className={inputCls} />
+                                <select value={assetForm.credit_account_id} onChange={(e) => setAssetForm((p) => ({ ...p, credit_account_id: e.target.value }))} className={selectCls}>
+                                    {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => (
+                                        <option key={a.id} value={a.id}>Paid/Credited: {a.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <button type="submit" disabled={categories.length === 0} className={`${btnEmeraldCls} disabled:opacity-40`}>
+                                Capitalize Fixed Asset
+                            </button>
+                        </form>
+
+                        <div className={cardCls}>
+                            <h2 className="mb-3 text-sm font-bold text-slate-900">Fixed Asset Register ({assets.length})</h2>
+                            <div className="overflow-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b text-slate-500">
+                                        <tr>
+                                            <th className="py-1.5">Code</th>
+                                            <th>Name</th>
+                                            <th>Method</th>
+                                            <th>Put to Use</th>
+                                            <th className="text-right">Gross</th>
+                                            <th className="text-right">Accum Dep</th>
+                                            <th className="text-right">NBV</th>
+                                            <th>Status</th>
+                                            <th className="text-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {assets.map((a: any) => (
+                                            <tr key={a.id}>
+                                                <td className="py-1.5 font-mono font-semibold">{a.asset_code}</td>
+                                                <td>{a.name}</td>
+                                                <td>{a.book_method}</td>
+                                                <td>{a.put_to_use_date}</td>
+                                                <td className="text-right font-mono">{fmtINR(a.gross_cost_minor)}</td>
+                                                <td className="text-right font-mono text-amber-700">{fmtINR(a.accumulated_dep_book_minor)}</td>
+                                                <td className="text-right font-mono font-bold">{fmtINR(a.net_book_value_minor)}</td>
+                                                <td>{a.status}</td>
+                                                <td className="text-right">
+                                                    {a.status === 'ACTIVE' && (
+                                                        <div className="inline-flex gap-1">
+                                                            <button type="button" onClick={() => setTransferTarget(a)} className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700 cursor-pointer">
+                                                                Transfer
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setImpairTarget(a);
+                                                                    setImpairForm((p) => ({ ...p, recoverable_amount: (a.net_book_value_minor / 200).toFixed(2) }));
+                                                                }}
+                                                                className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 cursor-pointer"
+                                                            >
+                                                                Impair
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setDisposeTarget(a);
+                                                                    setDisposeProceeds((a.net_book_value_minor / 100).toFixed(2));
+                                                                }}
+                                                                className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-800 cursor-pointer"
+                                                            >
+                                                                Dispose
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {assetTab === 'depreciation' && (
+                    <div className={`${cardCls} space-y-3`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-sm font-bold text-slate-900">Companies Act Books & Income Tax Act WDV Schedule</h2>
+                            <div className="flex gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => router.post('/fixed-assets/seed-categories', { company_id: companyId }, { preserveScroll: true })}
-                                    className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-700 cursor-pointer"
+                                    onClick={() => router.post('/fixed-assets/depreciate', { company_id: companyId, financial_year_id: fyId, ...depPeriod }, { preserveScroll: true })}
+                                    className={btnIndigoCls}
                                 >
-                                    Seed Standard Categories
+                                    Run Books Depreciation JV
                                 </button>
-                            )}
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/fixed-assets/depreciate-it', {}, { preserveScroll: true })}
+                                    className={btnDarkCls}
+                                >
+                                    Run IT Act Schedule
+                                </button>
+                            </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <select
-                                required
-                                value={assetForm.category_id || String(categories[0]?.id ?? '')}
-                                onChange={(e) => setAssetForm((p) => ({ ...p, category_id: e.target.value }))}
-                                className={selectCls}
-                            >
-                                {categories.length === 0 && <option value="">Seed categories first</option>}
-                                {categories.map((c: any) => (
-                                    <option key={c.id} value={c.id}>
-                                        {c.name} ({c.default_book_method})
-                                    </option>
-                                ))}
-                            </select>
-                            <input
-                                required
-                                placeholder="Asset Code (FA-002)"
-                                value={assetForm.asset_code}
-                                onChange={(e) => setAssetForm((p) => ({ ...p, asset_code: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <input
-                                required
-                                placeholder="Asset Description"
-                                value={assetForm.name}
-                                onChange={(e) => setAssetForm((p) => ({ ...p, name: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <input
-                                required
-                                placeholder="Gross Cost ₹"
-                                value={assetForm.gross_cost}
-                                onChange={(e) => setAssetForm((p) => ({ ...p, gross_cost: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <input
-                                type="date"
-                                required
-                                value={assetForm.put_to_use_date}
-                                onChange={(e) => setAssetForm((p) => ({ ...p, put_to_use_date: e.target.value, purchase_date: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <select
-                                value={assetForm.credit_account_id}
-                                onChange={(e) => setAssetForm((p) => ({ ...p, credit_account_id: e.target.value }))}
-                                className={selectCls}
-                            >
-                                {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => (
-                                    <option key={a.id} value={a.id}>
-                                        Paid/Credited: {a.name}
-                                    </option>
-                                ))}
-                            </select>
+                        <div className="grid max-w-md grid-cols-2 gap-2">
+                            <input type="date" value={depPeriod.period_start} onChange={(e) => setDepPeriod((p) => ({ ...p, period_start: e.target.value }))} className={inputCls} />
+                            <input type="date" value={depPeriod.period_end} onChange={(e) => setDepPeriod((p) => ({ ...p, period_end: e.target.value }))} className={inputCls} />
                         </div>
-                        <button type="submit" disabled={categories.length === 0} className={`${btnEmeraldCls} disabled:opacity-40`}>
-                            Capitalize Fixed Asset
-                        </button>
-                    </form>
-
-                    <div className={`${cardCls} space-y-2.5`}>
-                        <div className="flex items-center justify-between gap-2">
-                            <h2 className="text-sm font-bold text-slate-900">Depreciation & IT Act WDV Blocks</h2>
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    router.post('/fixed-assets/depreciate', { company_id: companyId, financial_year_id: fyId, ...depPeriod }, { preserveScroll: true })
-                                }
-                                className={btnIndigoCls}
-                            >
-                                Run Books Depreciation JV
-                            </button>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <input
-                                type="date"
-                                value={depPeriod.period_start}
-                                onChange={(e) => setDepPeriod((p) => ({ ...p, period_start: e.target.value }))}
-                                className={inputCls}
-                            />
-                            <input
-                                type="date"
-                                value={depPeriod.period_end}
-                                onChange={(e) => setDepPeriod((p) => ({ ...p, period_end: e.target.value }))}
-                                className={inputCls}
-                            />
-                        </div>
-                        <div className="max-h-32 overflow-auto divide-y divide-slate-100 text-xs">
+                        <div className="divide-y divide-slate-100 text-xs">
                             {(itDepSchedule?.blocks ?? []).map((b: any) => (
-                                <div key={b.block_name} className="flex justify-between py-1">
+                                <div key={b.block_name} className="flex justify-between py-1.5">
                                     <span className="font-medium">{b.block_name}</span>
                                     <span className="font-mono">Tax Dep: {fmtINR(b.tax_depreciation_minor)} · WDV: {fmtINR(b.closing_wdv_minor)}</span>
                                 </div>
                             ))}
                         </div>
                     </div>
-                </div>
+                )}
 
-                <div className={cardCls}>
-                    <h2 className="mb-3 text-sm font-bold text-slate-900">Fixed Asset Register ({assets.length})</h2>
-                    <div className="overflow-auto">
-                        <table className="w-full text-left text-xs">
-                            <thead className="border-b text-slate-500">
-                                <tr>
-                                    <th className="py-1.5">Code</th>
-                                    <th>Name</th>
-                                    <th>Method</th>
-                                    <th>Put to Use</th>
-                                    <th className="text-right">Gross</th>
-                                    <th className="text-right">Accum Dep</th>
-                                    <th className="text-right">NBV</th>
-                                    <th>Status</th>
-                                    <th className="text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {assets.map((a: any) => (
-                                    <tr key={a.id}>
-                                        <td className="py-1.5 font-mono font-semibold">{a.asset_code}</td>
-                                        <td>{a.name}</td>
-                                        <td>{a.book_method}</td>
-                                        <td>{a.put_to_use_date}</td>
-                                        <td className="text-right font-mono">{fmtINR(a.gross_cost_minor)}</td>
-                                        <td className="text-right font-mono text-amber-700">{fmtINR(a.accumulated_dep_book_minor)}</td>
-                                        <td className="text-right font-mono font-bold">{fmtINR(a.net_book_value_minor)}</td>
-                                        <td>{a.status}</td>
-                                        <td className="text-right">
-                                            {a.status === 'ACTIVE' && (
-                                                <div className="inline-flex gap-1">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setTransferTarget(a)}
-                                                        className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700 cursor-pointer"
-                                                    >
-                                                        Transfer
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setDisposeTarget(a);
-                                                            setDisposeProceeds((a.net_book_value_minor / 100).toFixed(2));
-                                                        }}
-                                                        className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-800 cursor-pointer"
-                                                    >
-                                                        Dispose
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                {assetTab === 'categories' && (
+                    <div className="grid gap-4 lg:grid-cols-2">
+                        <div className={`${cardCls} space-y-2.5`}>
+                            <div className="flex items-center justify-between">
+                                <h2 className="text-sm font-bold text-slate-900">Create Custom Asset Category ({categories.length})</h2>
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/fixed-assets/seed-categories', { company_id: companyId }, { preserveScroll: true })}
+                                    className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-700 cursor-pointer"
+                                >
+                                    Seed Defaults
+                                </button>
+                            </div>
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post('/fixed-assets/categories', {
+                                        ...catForm,
+                                        useful_life_months: Number(catForm.useful_life_months),
+                                        book_rate_bps: Number(catForm.book_rate_bps),
+                                        it_act_rate_bps: Number(catForm.it_act_rate_bps),
+                                    }, { preserveScroll: true, onSuccess: () => setCatForm((p) => ({ ...p, code: '', name: '' })) });
+                                }}
+                                className="grid grid-cols-2 gap-2"
+                            >
+                                <input required placeholder="Code (PLANT)" value={catForm.code} onChange={(e) => setCatForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
+                                <input required placeholder="Category Name" value={catForm.name} onChange={(e) => setCatForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                <select value={catForm.book_method} onChange={(e) => setCatForm((p) => ({ ...p, book_method: e.target.value }))} className={selectCls}>
+                                    <option value="WDV">WDV</option>
+                                    <option value="SLM">SLM</option>
+                                </select>
+                                <input required type="number" placeholder="Life (Months)" value={catForm.useful_life_months} onChange={(e) => setCatForm((p) => ({ ...p, useful_life_months: e.target.value }))} className={inputCls} />
+                                <input required type="number" placeholder="Book Rate bps (4000=40%)" value={catForm.book_rate_bps} onChange={(e) => setCatForm((p) => ({ ...p, book_rate_bps: e.target.value }))} className={inputCls} />
+                                <input required type="number" placeholder="IT Act Rate bps" value={catForm.it_act_rate_bps} onChange={(e) => setCatForm((p) => ({ ...p, it_act_rate_bps: e.target.value }))} className={inputCls} />
+                                <input required placeholder="IT Block Name" value={catForm.it_act_block_name} onChange={(e) => setCatForm((p) => ({ ...p, it_act_block_name: e.target.value }))} className={`${inputCls} col-span-2`} />
+                                <button type="submit" className={`${btnDarkCls} col-span-2`}>Save Category</button>
+                            </form>
+                        </div>
+
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                const docId = Number(billCap.document_id || documents[0]?.id);
+                                if (!docId) return;
+                                router.post(`/documents/${docId}/capitalize-asset`, {
+                                    category_id: Number(billCap.category_id || categories[0]?.id),
+                                    asset_code: billCap.asset_code,
+                                    asset_name: billCap.asset_name,
+                                    put_to_use_date: defaultDate,
+                                }, { preserveScroll: true });
+                            }}
+                            className={`${cardCls} space-y-2.5`}
+                        >
+                            <h2 className="text-sm font-bold text-slate-900">Capitalize Directly From Purchase Bill ({documents.length})</h2>
+                            <select value={billCap.document_id || String(documents[0]?.id ?? '')} onChange={(e) => setBillCap((p) => ({ ...p, document_id: e.target.value }))} className={selectCls}>
+                                {documents.length === 0 && <option value="">No Purchase Bills</option>}
+                                {documents.map((d) => <option key={d.id} value={d.id}>{d.doc_no} · {fmtINR(d.grand_total_minor)}</option>)}
+                            </select>
+                            <select value={billCap.category_id || String(categories[0]?.id ?? '')} onChange={(e) => setBillCap((p) => ({ ...p, category_id: e.target.value }))} className={selectCls}>
+                                {categories.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                            </select>
+                            <input required placeholder="Asset Code (FA-CAP-01)" value={billCap.asset_code} onChange={(e) => setBillCap((p) => ({ ...p, asset_code: e.target.value }))} className={inputCls} />
+                            <input required placeholder="Asset Description" value={billCap.asset_name} onChange={(e) => setBillCap((p) => ({ ...p, asset_name: e.target.value }))} className={inputCls} />
+                            <button type="submit" disabled={documents.length === 0 || categories.length === 0} className={`${btnEmeraldCls} w-full`}>Capitalize Purchase Bill</button>
+                        </form>
                     </div>
-                </div>
+                )}
 
                 {disposeTarget && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
@@ -319,18 +401,34 @@ export function ProAssetsPayrollPanel({
                             className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
                         >
                             <h3 className="text-sm font-bold">Dispose Asset: {disposeTarget.asset_code}</h3>
-                            <input
-                                required
-                                placeholder="Sale Proceeds ₹"
-                                value={disposeProceeds}
-                                onChange={(e) => setDisposeProceeds(e.target.value)}
-                                className={inputCls}
-                            />
+                            <input required placeholder="Sale Proceeds ₹" value={disposeProceeds} onChange={(e) => setDisposeProceeds(e.target.value)} className={inputCls} />
                             <div className="flex justify-end gap-2">
-                                <button type="button" onClick={() => setDisposeTarget(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">
-                                    Cancel
-                                </button>
+                                <button type="button" onClick={() => setDisposeTarget(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
                                 <button type="submit" className={btnRoseCls}>Confirm Disposal</button>
+                            </div>
+                        </form>
+                    </div>
+                )}
+
+                {impairTarget && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post(`/fixed-assets/${impairTarget.id}/impair`, impairForm, {
+                                    preserveScroll: true,
+                                    onSuccess: () => setImpairTarget(null),
+                                });
+                            }}
+                            className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
+                        >
+                            <h3 className="text-sm font-bold">AS-28 Asset Impairment · {impairTarget.asset_code}</h3>
+                            <input type="date" required value={impairForm.impairment_date} onChange={(e) => setImpairForm((p) => ({ ...p, impairment_date: e.target.value }))} className={inputCls} />
+                            <input required placeholder="Recoverable Amount ₹" value={impairForm.recoverable_amount} onChange={(e) => setImpairForm((p) => ({ ...p, recoverable_amount: e.target.value }))} className={inputCls} />
+                            <input placeholder="Impairment Reason" value={impairForm.reason} onChange={(e) => setImpairForm((p) => ({ ...p, reason: e.target.value }))} className={inputCls} />
+                            <div className="flex justify-end gap-2">
+                                <button type="button" onClick={() => setImpairTarget(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
+                                <button type="submit" className={btnAmberCls}>Record Impairment</button>
                             </div>
                         </form>
                     </div>
@@ -356,9 +454,7 @@ export function ProAssetsPayrollPanel({
                                 ))}
                             </select>
                             <div className="flex justify-end gap-2">
-                                <button type="button" onClick={() => setTransferTarget(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">
-                                    Cancel
-                                </button>
+                                <button type="button" onClick={() => setTransferTarget(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
                                 <button type="submit" className={btnDarkCls}>Transfer Branch</button>
                             </div>
                         </form>
@@ -368,7 +464,6 @@ export function ProAssetsPayrollPanel({
         );
     }
 
-    // Payroll Mode
     const statSummary = payrollSummary?.summary ?? {};
     return (
         <div className="space-y-4">
@@ -400,140 +495,204 @@ export function ProAssetsPayrollPanel({
                 </div>
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-3">
-                {/* Onboard Employee */}
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        router.post('/payroll/employees', { company_id: companyId, branch_id: branchId, ...empForm }, {
-                            preserveScroll: true,
-                            onSuccess: () => setEmpForm((p) => ({ ...p, employee_code: '', full_name: '' })),
-                        });
-                    }}
-                    className={`${cardCls} space-y-2`}
-                >
-                    <h2 className="text-sm font-bold text-slate-900">Onboard Employee & CTC</h2>
-                    <div className="grid grid-cols-2 gap-2">
-                        <input
-                            required
-                            placeholder="Emp Code (EMP-03)"
-                            value={empForm.employee_code}
-                            onChange={(e) => setEmpForm((p) => ({ ...p, employee_code: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            required
-                            placeholder="Full Name"
-                            value={empForm.full_name}
-                            onChange={(e) => setEmpForm((p) => ({ ...p, full_name: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            required
-                            placeholder="Monthly Basic ₹"
-                            value={empForm.basic_monthly}
-                            onChange={(e) => setEmpForm((p) => ({ ...p, basic_monthly: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            type="date"
-                            required
-                            value={empForm.date_of_joining}
-                            onChange={(e) => setEmpForm((p) => ({ ...p, date_of_joining: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <select value={empForm.tax_regime} onChange={(e) => setEmpForm((p) => ({ ...p, tax_regime: e.target.value }))} className={selectCls}>
-                            <option value="NEW">New Regime</option>
-                            <option value="OLD">Old Regime</option>
-                        </select>
-                        <button type="submit" className={btnEmeraldCls}>Add Employee</button>
-                    </div>
-                </form>
+            <ProSubTabs
+                active={payrollTab}
+                onChange={(k) => setPayrollTab(k as any)}
+                tabs={[
+                    { key: 'employees', label: 'Employees & Salary Structure', badge: employees.length },
+                    { key: 'runs', label: 'Attendance & Payroll Run', badge: runs.length },
+                    { key: 'payslips', label: 'Payslip Register & Statutory Challan', badge: payslips.length },
+                ]}
+            />
 
-                {/* Record Attendance */}
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        router.post('/payroll/attendance', {
-                            company_id: companyId,
-                            branch_id: branchId,
-                            financial_year_id: fyId,
-                            ...attForm,
-                            employee_id: Number(attForm.employee_id || employees[0]?.id),
-                        }, { preserveScroll: true });
-                    }}
-                    className={`${cardCls} space-y-2`}
-                >
-                    <h2 className="text-sm font-bold text-slate-900">Attendance, LOP & Overtime</h2>
-                    <div className="grid grid-cols-2 gap-2">
-                        <select
-                            required
-                            value={attForm.employee_id || String(employees[0]?.id ?? '')}
-                            onChange={(e) => setAttForm((p) => ({ ...p, employee_id: e.target.value }))}
-                            className={`${selectCls} col-span-2`}
+            {payrollTab === 'employees' && (
+                <div className="space-y-4">
+                    <div className="grid gap-4 lg:grid-cols-2">
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post('/payroll/employees', { company_id: companyId, branch_id: branchId, ...empForm }, {
+                                    preserveScroll: true,
+                                    onSuccess: () => setEmpForm((p) => ({ ...p, employee_code: '', full_name: '' })),
+                                });
+                            }}
+                            className={`${cardCls} space-y-2`}
                         >
-                            {employees.map((emp: any) => (
-                                <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>
-                            ))}
-                        </select>
-                        <input
-                            required
-                            placeholder="YYYY-MM"
-                            value={attForm.pay_period}
-                            onChange={(e) => setAttForm((p) => ({ ...p, pay_period: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            required
-                            placeholder="Days Worked"
-                            value={attForm.days_worked}
-                            onChange={(e) => setAttForm((p) => ({ ...p, days_worked: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            placeholder="LOP Days"
-                            value={attForm.lop_days}
-                            onChange={(e) => setAttForm((p) => ({ ...p, lop_days: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            placeholder="OT Hours"
-                            value={attForm.overtime_hours}
-                            onChange={(e) => setAttForm((p) => ({ ...p, overtime_hours: e.target.value }))}
-                            className={inputCls}
-                        />
-                    </div>
-                    <button type="submit" disabled={employees.length === 0} className={`${btnDarkCls} w-full disabled:opacity-40`}>
-                        Save Attendance
-                    </button>
-                </form>
+                            <h2 className="text-sm font-bold text-slate-900">Onboard Employee & CTC</h2>
+                            <div className="grid grid-cols-2 gap-2">
+                                <input required placeholder="Emp Code (EMP-03)" value={empForm.employee_code} onChange={(e) => setEmpForm((p) => ({ ...p, employee_code: e.target.value }))} className={inputCls} />
+                                <input required placeholder="Full Name" value={empForm.full_name} onChange={(e) => setEmpForm((p) => ({ ...p, full_name: e.target.value }))} className={inputCls} />
+                                <input required placeholder="Monthly Basic ₹" value={empForm.basic_monthly} onChange={(e) => setEmpForm((p) => ({ ...p, basic_monthly: e.target.value }))} className={inputCls} />
+                                <input type="date" required value={empForm.date_of_joining} onChange={(e) => setEmpForm((p) => ({ ...p, date_of_joining: e.target.value }))} className={inputCls} />
+                                <select value={empForm.tax_regime} onChange={(e) => setEmpForm((p) => ({ ...p, tax_regime: e.target.value }))} className={selectCls}>
+                                    <option value="NEW">New Regime</option>
+                                    <option value="OLD">Old Regime</option>
+                                </select>
+                                <button type="submit" className={btnEmeraldCls}>Add Employee</button>
+                            </div>
+                        </form>
 
-                {/* Run Payroll & Statutory Remittance */}
-                <div className={`${cardCls} space-y-2.5`}>
-                    <h2 className="text-sm font-bold text-slate-900">Run Payroll & Statutory Remittance</h2>
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                const empId = Number(structForm.employee_id || employees[0]?.id);
+                                if (!empId) return;
+                                router.post(`/payroll/employees/${empId}/structure`, {
+                                    effective_from: structForm.effective_from,
+                                    basic_monthly: structForm.basic_monthly,
+                                    hra_pct: structForm.hra_pct,
+                                    special_allowance: structForm.special_allowance,
+                                }, { preserveScroll: true });
+                            }}
+                            className={`${cardCls} space-y-2`}
+                        >
+                            <h2 className="text-sm font-bold text-slate-900">Revise Employee Salary Structure</h2>
+                            <div className="grid grid-cols-2 gap-2">
+                                <select value={structForm.employee_id || String(employees[0]?.id ?? '')} onChange={(e) => setStructForm((p) => ({ ...p, employee_id: e.target.value }))} className={`${selectCls} col-span-2`}>
+                                    {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>)}
+                                </select>
+                                <input type="date" required value={structForm.effective_from} onChange={(e) => setStructForm((p) => ({ ...p, effective_from: e.target.value }))} className={inputCls} />
+                                <input required placeholder="New Basic ₹" value={structForm.basic_monthly} onChange={(e) => setStructForm((p) => ({ ...p, basic_monthly: e.target.value }))} className={inputCls} />
+                                <input placeholder="HRA % (e.g. 40)" value={structForm.hra_pct} onChange={(e) => setStructForm((p) => ({ ...p, hra_pct: e.target.value }))} className={inputCls} />
+                                <input placeholder="Special Allowance ₹" value={structForm.special_allowance} onChange={(e) => setStructForm((p) => ({ ...p, special_allowance: e.target.value }))} className={inputCls} />
+                            </div>
+                            <button type="submit" disabled={employees.length === 0} className={`${btnIndigoCls} w-full`}>Update Salary Structure</button>
+                        </form>
+                    </div>
+
+                    <div className={cardCls}>
+                        <h3 className="mb-2 text-sm font-bold text-slate-900">Employee Directory ({employees.length})</h3>
+                        <div className="divide-y divide-slate-100 text-xs">
+                            {employees.map((e: any) => (
+                                <div key={e.id} className="flex justify-between py-1.5">
+                                    <span className="font-semibold">{e.employee_code} · {e.full_name} ({e.designation})</span>
+                                    <span className="font-mono">{e.tax_regime} · Joined {e.date_of_joining}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {payrollTab === 'runs' && (
+                <div className="grid gap-4 lg:grid-cols-2">
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
-                            router.post('/payroll/runs', { company_id: companyId, financial_year_id: fyId, ...runForm }, { preserveScroll: true });
+                            router.post('/payroll/attendance', {
+                                company_id: companyId,
+                                branch_id: branchId,
+                                financial_year_id: fyId,
+                                ...attForm,
+                                employee_id: Number(attForm.employee_id || employees[0]?.id),
+                            }, { preserveScroll: true });
                         }}
-                        className="grid grid-cols-3 gap-1.5"
+                        className={`${cardCls} space-y-2`}
                     >
-                        <input
-                            required
-                            placeholder="YYYY-MM"
-                            value={runForm.pay_period}
-                            onChange={(e) => setRunForm((p) => ({ ...p, pay_period: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            type="date"
-                            required
-                            value={runForm.run_date}
-                            onChange={(e) => setRunForm((p) => ({ ...p, run_date: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <button type="submit" className={btnIndigoCls}>Run JV</button>
+                        <h2 className="text-sm font-bold text-slate-900">Attendance, LOP & Overtime</h2>
+                        <div className="grid grid-cols-2 gap-2">
+                            <select required value={attForm.employee_id || String(employees[0]?.id ?? '')} onChange={(e) => setAttForm((p) => ({ ...p, employee_id: e.target.value }))} className={`${selectCls} col-span-2`}>
+                                {employees.map((emp: any) => <option key={emp.id} value={emp.id}>{emp.employee_code} · {emp.full_name}</option>)}
+                            </select>
+                            <input required placeholder="YYYY-MM" value={attForm.pay_period} onChange={(e) => setAttForm((p) => ({ ...p, pay_period: e.target.value }))} className={inputCls} />
+                            <input required placeholder="Days Worked" value={attForm.days_worked} onChange={(e) => setAttForm((p) => ({ ...p, days_worked: e.target.value }))} className={inputCls} />
+                            <input placeholder="LOP Days" value={attForm.lop_days} onChange={(e) => setAttForm((p) => ({ ...p, lop_days: e.target.value }))} className={inputCls} />
+                            <input placeholder="OT Hours" value={attForm.overtime_hours} onChange={(e) => setAttForm((p) => ({ ...p, overtime_hours: e.target.value }))} className={inputCls} />
+                        </div>
+                        <button type="submit" disabled={employees.length === 0} className={`${btnDarkCls} w-full disabled:opacity-40`}>Save Attendance</button>
                     </form>
+
+                    <div className={`${cardCls} space-y-3`}>
+                        <h2 className="text-sm font-bold text-slate-900">Run Monthly Payroll & Pay Salaries ({runs.length})</h2>
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post('/payroll/runs', { company_id: companyId, financial_year_id: fyId, ...runForm }, { preserveScroll: true });
+                            }}
+                            className="grid grid-cols-3 gap-1.5"
+                        >
+                            <input required placeholder="YYYY-MM" value={runForm.pay_period} onChange={(e) => setRunForm((p) => ({ ...p, pay_period: e.target.value }))} className={inputCls} />
+                            <input type="date" required value={runForm.run_date} onChange={(e) => setRunForm((p) => ({ ...p, run_date: e.target.value }))} className={inputCls} />
+                            <button type="submit" className={btnIndigoCls}>Run Payroll JV</button>
+                        </form>
+                        <div className="divide-y divide-slate-100 text-xs">
+                            {runs.map((r: any) => (
+                                <div key={r.id} className="flex items-center justify-between py-2">
+                                    <div>
+                                        <div className="font-semibold">{r.run_no} ({r.pay_period})</div>
+                                        <div className="text-slate-500">{fmtINR(r.total_net_pay_minor)} · {r.status}</div>
+                                    </div>
+                                    {r.status === 'POSTED' && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                router.post(`/payroll/runs/${r.id}/pay`, {
+                                                    company_id: companyId,
+                                                    bank_ledger_account_id: Number(bankAccounts[0]?.account_id ?? cashOrVendorCreditors[0]?.id),
+                                                    payment_date: defaultDate,
+                                                }, { preserveScroll: true })
+                                            }
+                                            className={btnEmeraldCls}
+                                        >
+                                            Pay via Bank
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {payrollTab === 'payslips' && (
+                <div className="grid gap-4 lg:grid-cols-3">
+                    <div className={`${cardCls} lg:col-span-2`}>
+                        <h2 className="mb-2 text-sm font-bold text-slate-900">Payslip Register ({payslips.length})</h2>
+                        <div className="overflow-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="border-b text-slate-500">
+                                    <tr>
+                                        <th className="py-1.5">Period</th>
+                                        <th>Employee</th>
+                                        <th className="text-right">Gross</th>
+                                        <th className="text-right">PF</th>
+                                        <th className="text-right">ESIC/PT</th>
+                                        <th className="text-right">TDS</th>
+                                        <th className="text-right">Net Pay</th>
+                                        <th>Status</th>
+                                        <th className="text-right">Print</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {payslips.map((p: any) => (
+                                        <tr key={p.id}>
+                                            <td className="py-1.5 font-mono">{p.pay_period}</td>
+                                            <td>{p.employee?.employee_code} · {p.employee?.full_name}</td>
+                                            <td className="text-right font-mono">{fmtINR(p.gross_earnings_minor)}</td>
+                                            <td className="text-right font-mono">{fmtINR(p.pf_employee_minor)}</td>
+                                            <td className="text-right font-mono">{fmtINR((p.esic_employee_minor ?? 0) + (p.professional_tax_minor ?? 0))}</td>
+                                            <td className="text-right font-mono">{fmtINR(p.tds_192_minor)}</td>
+                                            <td className="text-right font-mono font-bold text-emerald-700">{fmtINR(p.net_pay_minor)}</td>
+                                            <td>{p.payment_status}</td>
+                                            <td className="text-right">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const html = `<html><body style="font-family:sans-serif;padding:24px"><h2>Statutory Payslip · ${p.pay_period}</h2><p><strong>${p.employee?.full_name ?? ''}</strong> (${p.employee?.employee_code ?? ''})</p><p>Payable Days: ${p.payable_days} / ${p.calendar_days}</p><table border="1" cellspacing="0" cellpadding="6" width="100%"><tr><td>Gross Earnings</td><td>${fmtINR(p.gross_earnings_minor)}</td></tr><tr><td>EPF (EE)</td><td>${fmtINR(p.pf_employee_minor)}</td></tr><tr><td>ESIC + PT</td><td>${fmtINR((p.esic_employee_minor ?? 0) + (p.professional_tax_minor ?? 0))}</td></tr><tr><td>TDS Sec 192</td><td>${fmtINR(p.tds_192_minor)}</td></tr><tr><th>Net Pay</th><th>${fmtINR(p.net_pay_minor)}</th></tr></table></body></html>`;
+                                                        setPrintPayslipHtml(html);
+                                                    }}
+                                                    className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 cursor-pointer"
+                                                >
+                                                    Payslip
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -545,111 +704,21 @@ export function ProAssetsPayrollPanel({
                                 bank_ledger_account_id: Number(remitForm.bank_ledger_account_id),
                             }, { preserveScroll: true, onSuccess: () => setRemitForm((p) => ({ ...p, amount: '' })) });
                         }}
-                        className="grid grid-cols-2 gap-1.5 border-t border-slate-200 pt-2"
+                        className={`${cardCls} space-y-2.5`}
                     >
+                        <h2 className="text-sm font-bold text-slate-900">Remit Statutory Challan</h2>
                         <select value={remitForm.statutory_type} onChange={(e) => setRemitForm((p) => ({ ...p, statutory_type: e.target.value }))} className={selectCls}>
                             <option value="EPF">EPF / PF</option>
                             <option value="ESIC">ESIC</option>
                             <option value="PT">Prof. Tax</option>
                             <option value="TDS_192">TDS Sec 192</option>
                         </select>
-                        <input
-                            required
-                            placeholder="Challan ₹"
-                            value={remitForm.amount}
-                            onChange={(e) => setRemitForm((p) => ({ ...p, amount: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <input
-                            required
-                            placeholder="Challan Ref"
-                            value={remitForm.challan_ref}
-                            onChange={(e) => setRemitForm((p) => ({ ...p, challan_ref: e.target.value }))}
-                            className={inputCls}
-                        />
-                        <button type="submit" className={btnDarkCls}>Remit Challan</button>
+                        <input required placeholder="Challan Amount ₹" value={remitForm.amount} onChange={(e) => setRemitForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                        <input required placeholder="Challan Ref" value={remitForm.challan_ref} onChange={(e) => setRemitForm((p) => ({ ...p, challan_ref: e.target.value }))} className={inputCls} />
+                        <button type="submit" className={`${btnDarkCls} w-full`}>Post Remittance</button>
                     </form>
                 </div>
-            </div>
-
-            {/* Runs & Payslips */}
-            <div className="grid gap-4 lg:grid-cols-3">
-                <div className={cardCls}>
-                    <h2 className="mb-2 text-sm font-bold text-slate-900">Payroll Runs ({runs.length})</h2>
-                    <div className="divide-y divide-slate-100 text-xs">
-                        {runs.map((r: any) => (
-                            <div key={r.id} className="flex items-center justify-between py-2">
-                                <div>
-                                    <div className="font-semibold">{r.run_no} ({r.pay_period})</div>
-                                    <div className="text-slate-500">{fmtINR(r.total_net_pay_minor)} · {r.status}</div>
-                                </div>
-                                {r.status === 'POSTED' && (
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            router.post(`/payroll/runs/${r.id}/pay`, {
-                                                company_id: companyId,
-                                                bank_ledger_account_id: Number(bankAccounts[0]?.account_id ?? cashOrVendorCreditors[0]?.id),
-                                                payment_date: defaultDate,
-                                            }, { preserveScroll: true })
-                                        }
-                                        className={btnEmeraldCls}
-                                    >
-                                        Pay via Bank
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                <div className={`${cardCls} lg:col-span-2`}>
-                    <h2 className="mb-2 text-sm font-bold text-slate-900">Payslip Register ({payslips.length})</h2>
-                    <div className="overflow-auto">
-                        <table className="w-full text-left text-xs">
-                            <thead className="border-b text-slate-500">
-                                <tr>
-                                    <th className="py-1.5">Period</th>
-                                    <th>Employee</th>
-                                    <th className="text-right">Gross</th>
-                                    <th className="text-right">PF</th>
-                                    <th className="text-right">ESIC/PT</th>
-                                    <th className="text-right">TDS</th>
-                                    <th className="text-right">Net Pay</th>
-                                    <th>Status</th>
-                                    <th className="text-right">Print</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {payslips.map((p: any) => (
-                                    <tr key={p.id}>
-                                        <td className="py-1.5 font-mono">{p.pay_period}</td>
-                                        <td>{p.employee?.employee_code} · {p.employee?.full_name}</td>
-                                        <td className="text-right font-mono">{fmtINR(p.gross_earnings_minor)}</td>
-                                        <td className="text-right font-mono">{fmtINR(p.pf_employee_minor)}</td>
-                                        <td className="text-right font-mono">{fmtINR((p.esic_employee_minor ?? 0) + (p.professional_tax_minor ?? 0))}</td>
-                                        <td className="text-right font-mono">{fmtINR(p.tds_192_minor)}</td>
-                                        <td className="text-right font-mono font-bold text-emerald-700">{fmtINR(p.net_pay_minor)}</td>
-                                        <td>{p.payment_status}</td>
-                                        <td className="text-right">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    const html = `<html><body style="font-family:sans-serif;padding:24px"><h2>Statutory Payslip · ${p.pay_period}</h2><p><strong>${p.employee?.full_name ?? ''}</strong> (${p.employee?.employee_code ?? ''})</p><p>Payable Days: ${p.payable_days} / ${p.calendar_days}</p><table border="1" cellspacing="0" cellpadding="6" width="100%"><tr><td>Gross Earnings</td><td>${fmtINR(p.gross_earnings_minor)}</td></tr><tr><td>EPF (EE)</td><td>${fmtINR(p.pf_employee_minor)}</td></tr><tr><td>ESIC + PT</td><td>${fmtINR((p.esic_employee_minor ?? 0) + (p.professional_tax_minor ?? 0))}</td></tr><tr><td>TDS Sec 192</td><td>${fmtINR(p.tds_192_minor)}</td></tr><tr><th>Net Pay</th><th>${fmtINR(p.net_pay_minor)}</th></tr></table></body></html>`;
-                                                    setPrintPayslipHtml(html);
-                                                }}
-                                                className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 cursor-pointer"
-                                            >
-                                                Payslip
-                                            </button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+            )}
 
             {printPayslipHtml && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">

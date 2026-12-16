@@ -6,10 +6,13 @@ namespace App\Http\Controllers\Web;
 
 use App\Domains\Accounting\Models\Account;
 use App\Domains\Accounting\Models\AccountGroup;
+use App\Domains\Accounting\Models\Budget;
 use App\Domains\Accounting\Models\CostCentre;
 use App\Domains\Accounting\Models\LedgerEntry;
 use App\Domains\Accounting\Models\RevenueSchedule;
+use App\Domains\Accounting\Models\Voucher;
 use App\Domains\Accounting\Services\FinancialReportService;
+use App\Domains\Assets\Models\FixedAssetCategory;
 use App\Domains\Assets\Services\DepreciationService;
 use App\Domains\Banking\Models\BankStatementLine;
 use App\Domains\Banking\Models\BankStatementMapper;
@@ -26,6 +29,7 @@ use App\Domains\Governance\Models\AuditLog;
 use App\Domains\Governance\Models\BackupDestination;
 use App\Domains\Governance\Models\CustomFieldDefinition;
 use App\Domains\Governance\Models\DatabaseBackup;
+use App\Domains\Governance\Models\DocumentAttachment;
 use App\Domains\Governance\Models\DpdpErasureRequest;
 use App\Domains\Governance\Models\PrintTemplate;
 use App\Domains\Governance\Models\RbacRole;
@@ -35,30 +39,40 @@ use App\Domains\Governance\Services\AuditLogService;
 use App\Domains\Governance\Services\IntegrationBackupMigrationService;
 use App\Domains\Governance\Services\RbacAndApprovalService;
 use App\Domains\Integrations\Models\AaConsent;
+use App\Domains\Integrations\Models\DpiSyncLog;
 use App\Domains\Integrations\Models\ImsInvoiceAction;
 use App\Domains\Integrations\Models\OutboundMessage;
+use App\Domains\Integrations\Services\DpiAndMessagingService;
 use App\Domains\Intelligence\Models\AiAnomalyAlert;
 use App\Domains\Intelligence\Models\AiOcrDocument;
 use App\Domains\Intelligence\Services\FinanceIntelligenceService;
+use App\Domains\Inventory\Models\Bom;
 use App\Domains\Inventory\Models\Godown;
 use App\Domains\Inventory\Models\Item;
+use App\Domains\Inventory\Models\JobWorkOrder;
 use App\Domains\Inventory\Models\LandedCostVoucher;
 use App\Domains\Inventory\Models\MrpRun;
 use App\Domains\Inventory\Models\PosInvoice;
 use App\Domains\Inventory\Models\PosSession;
+use App\Domains\Inventory\Models\PriceList;
 use App\Domains\Inventory\Models\SalesRoute;
 use App\Domains\Inventory\Models\StockCostLot;
 use App\Domains\Inventory\Models\TradeScheme;
 use App\Domains\Inventory\Models\Unit;
+use App\Domains\Inventory\Models\UnitConversion;
 use App\Domains\Inventory\Models\WarehouseBin;
+use App\Domains\Inventory\Models\WorkCentre;
 use App\Domains\Inventory\Services\InventoryService;
 use App\Domains\Parties\Models\CommercialDocument;
 use App\Domains\Parties\Models\Party;
+use App\Domains\Parties\Models\RecurringTemplate;
 use App\Domains\Parties\Services\BillSettlementService;
 use App\Domains\Payroll\Services\PayrollRunService;
 use App\Domains\Taxation\Models\EinvoiceRecord;
 use App\Domains\Taxation\Models\EwayBill;
 use App\Domains\Taxation\Models\Gstr2bEntry;
+use App\Domains\Taxation\Models\GstRateSlab;
+use App\Domains\Taxation\Models\TdsLowerCertificate;
 use App\Domains\Taxation\Models\TdsSection;
 use App\Domains\Taxation\Services\GstReturnService;
 use App\Domains\Taxation\Services\TdsTcsService;
@@ -76,9 +90,9 @@ final class ProWorkspaceController extends Controller
 {
     public const VALID_SECTIONS = [
         'overview', 'parties', 'documents', 'aging', 'inventory',
-        'distribution', 'intelligence', 'consolidation',
+        'manufacturing', 'distribution', 'intelligence', 'consolidation',
         'tax', 'banking', 'assets', 'payroll', 'enterprise',
-        'voucher', 'daybook', 'trial', 'pnl', 'bs', 'coa', 'audit',
+        'voucher', 'daybook', 'recurring', 'budgets', 'trial', 'pnl', 'bs', 'coa', 'audit',
     ];
 
     public function show(
@@ -99,6 +113,7 @@ final class ProWorkspaceController extends Controller
         IntegrationBackupMigrationService $integrations,
         FinanceIntelligenceService $intelligence,
         ConsolidationService $consolidation,
+        DpiAndMessagingService $dpi,
         string $section = 'overview',
     ): Response {
         $resolved = $ctx->resolveForRequest($request);
@@ -118,20 +133,20 @@ final class ProWorkspaceController extends Controller
         ];
 
         // Core lightweight lookups needed across keyboard palette / forms
-        if (in_array($activeSection, ['overview', 'voucher', 'coa', 'documents', 'parties', 'banking', 'assets', 'payroll', 'consolidation', 'enterprise'], true)) {
+        if (in_array($activeSection, ['overview', 'voucher', 'coa', 'documents', 'parties', 'banking', 'assets', 'payroll', 'consolidation', 'enterprise', 'recurring', 'budgets', 'manufacturing'], true)) {
             $props['accounts'] = Account::query()->where('company_id', $company->id)->with('group')->orderBy('code')->get();
             $props['groups'] = AccountGroup::query()->where('company_id', $company->id)->orderBy('display_order')->get();
         }
 
-        if (in_array($activeSection, ['overview', 'voucher'], true)) {
+        if (in_array($activeSection, ['overview', 'voucher', 'banking', 'budgets', 'enterprise'], true)) {
             $props['costCentres'] = CostCentre::query()->where('company_id', $company->id)->where('is_active', true)->orderBy('name')->get();
         }
 
-        if (in_array($activeSection, ['overview', 'parties', 'documents', 'aging', 'banking', 'tax', 'distribution'], true)) {
+        if (in_array($activeSection, ['overview', 'parties', 'documents', 'aging', 'banking', 'tax', 'distribution', 'recurring', 'manufacturing'], true)) {
             $props['parties'] = Party::query()->where('company_id', $company->id)->with('account')->orderBy('code')->get();
         }
 
-        if (in_array($activeSection, ['overview', 'documents', 'tax', 'intelligence', 'enterprise'], true)) {
+        if (in_array($activeSection, ['overview', 'documents', 'tax', 'intelligence', 'enterprise', 'assets'], true)) {
             $props['documents'] = CommercialDocument::query()
                 ->where('company_id', $company->id)
                 ->with(['party', 'lines'])
@@ -141,11 +156,18 @@ final class ProWorkspaceController extends Controller
                 ->get();
         }
 
+        if ($activeSection === 'documents') {
+            $props['assetCategories'] = FixedAssetCategory::query()->where('company_id', $company->id)->orderBy('code')->get();
+            $props['bankAccounts'] = $banking->listBankAccounts($company->id);
+            $props['udfs'] = CustomFieldDefinition::query()->where('company_id', $company->id)->orderBy('display_order')->get();
+            $props['attachments'] = DocumentAttachment::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
+        }
+
         $closingStockMinor = null;
-        if (in_array($activeSection, ['overview', 'inventory', 'pnl', 'bs', 'enterprise'], true)) {
+        if (in_array($activeSection, ['overview', 'inventory', 'manufacturing', 'pnl', 'bs', 'enterprise'], true)) {
             $stockSummary = $inventory->getStockSummary($company->id);
             $closingStockMinor = $stockSummary['total_valuation_minor'];
-            if (in_array($activeSection, ['overview', 'inventory', 'distribution', 'consolidation'], true)) {
+            if (in_array($activeSection, ['overview', 'inventory', 'manufacturing', 'distribution', 'consolidation'], true)) {
                 $props['units'] = Unit::query()->where('company_id', $company->id)->orderBy('code')->get();
                 $props['godowns'] = Godown::query()->where('company_id', $company->id)->orderBy('code')->get();
                 $props['items'] = Item::query()->where('company_id', $company->id)->with('baseUnit')->orderBy('sku')->get();
@@ -159,6 +181,18 @@ final class ProWorkspaceController extends Controller
             $props['items'] = Item::query()->where('company_id', $company->id)->with('baseUnit')->orderBy('sku')->get();
         }
 
+        if ($activeSection === 'inventory') {
+            $props['unitConversions'] = UnitConversion::query()->where('company_id', $company->id)->orderBy('id')->get();
+            $props['priceLists'] = PriceList::query()->where('company_id', $company->id)->with('items')->orderBy('code')->get();
+        }
+
+        if ($activeSection === 'manufacturing') {
+            $props['boms'] = Bom::query()->where('company_id', $company->id)->with(['finishedItem', 'components'])->orderBy('code')->get();
+            $props['jobWorkOrders'] = JobWorkOrder::query()->where('company_id', $company->id)->with('materials')->orderByDesc('id')->limit(30)->get();
+            $props['workCentres'] = WorkCentre::query()->where('company_id', $company->id)->orderBy('code')->get();
+            $props['mrpRuns'] = MrpRun::query()->where('company_id', $company->id)->orderByDesc('id')->limit(10)->get();
+        }
+
         if (in_array($activeSection, ['overview', 'trial', 'pnl', 'bs', 'voucher'], true)) {
             $props['trialBalance'] = $reports->getTrialBalance($company->id, $fy->id);
         }
@@ -168,17 +202,32 @@ final class ProWorkspaceController extends Controller
             $props['profitAndLoss'] = $reports->getProfitAndLoss($company->id, $fy->id, closingStockMinor: $stockVal);
             $props['balanceSheet'] = $reports->getBalanceSheet($company->id, $fy->id, closingStockMinor: $stockVal);
             $props['cashFlow'] = $reports->getCashFlowIndirect($company->id, $fy->id, closingStockMinor: $stockVal);
+            $props['cashFlowDirect'] = $reports->getCashFlowDirect($company->id, $fy->id);
+            $props['fundsFlow'] = $reports->getFundsFlowStatement($company->id, $fy->id, closingStockMinor: $stockVal);
             $props['ratios'] = $reports->getRatioAnalysis($company->id, $fy->id, closingStockMinor: $stockVal);
+            $otherFy = $company->financialYears->firstWhere('id', '!=', $fy->id);
+            $props['comparativePnl'] = $otherFy ? $reports->getComparativeProfitAndLoss($company->id, $fy->id, $otherFy->id, $stockVal, $stockVal) : null;
         }
 
         if ($activeSection === 'daybook' || $activeSection === 'voucher') {
             $props['dayBook'] = $reports->getDayBook($company->id, $fy->id);
         }
 
+        if ($activeSection === 'recurring') {
+            $props['recurringTemplates'] = RecurringTemplate::query()->where('company_id', $company->id)->orderByDesc('id')->get();
+        }
+
+        if ($activeSection === 'budgets') {
+            $budgets = Budget::query()->where('company_id', $company->id)->where('financial_year_id', $fy->id)->with('lines')->orderBy('code')->get();
+            $props['budgets'] = $budgets;
+            $props['budgetVariances'] = $budgets->map(fn ($b) => $reports->getBudgetVariance($company->id, $b->id))->values();
+        }
+
         if ($activeSection === 'aging') {
             $props['arAging'] = $settlements->getAgingReport($company->id, 'CUSTOMER');
             $props['apAging'] = $settlements->getAgingReport($company->id, 'VENDOR');
             $props['msmeCompliance'] = $settlements->getMsmePayablesCompliance($company->id);
+            $props['salesmanSummary'] = $settlements->getSalesmanRouteSummary($company->id, $fy->id);
         }
 
         if ($activeSection === 'tax') {
@@ -210,8 +259,13 @@ final class ProWorkspaceController extends Controller
             $props['form26q'] = $tds->generateForm26qSummary($company->id, $fy->id, $quarter);
             $props['clause44'] = $tds->getTaxAuditClause44Report($company->id, $fy->id);
             $props['tdsSections'] = TdsSection::query()->where('company_id', $company->id)->where('is_active', true)->orderBy('section_code')->get();
+            $props['tdsLowerCerts'] = TdsLowerCertificate::query()->where('company_id', $company->id)->orderByDesc('id')->get();
+            $props['gstRateSlabs'] = GstRateSlab::query()->where('company_id', $company->id)->orderBy('hsn_sac')->get();
+            $props['compositionTax'] = $gst->calculateCompositionTax($company->id, $branch->id, $fromDate, $toDate);
             $props['bankAccounts'] = $banking->listBankAccounts($company->id);
             $props['imsActions'] = ImsInvoiceAction::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
+            $props['imsRiskAlerts'] = $dpi->getImsCutoffRiskAlerts($company->id, date('Y-m-d'));
+            $props['dpiSyncLogs'] = DpiSyncLog::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
             $props['outboundMessages'] = OutboundMessage::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
         }
 
@@ -277,6 +331,8 @@ final class ProWorkspaceController extends Controller
             $props['cashForecast'] = $intelligence->forecastCashFlow13Weeks($company->id);
             $props['bankAccounts'] = $banking->listBankAccounts($company->id);
             $props['imsActions'] = ImsInvoiceAction::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
+            $props['imsRiskAlerts'] = $dpi->getImsCutoffRiskAlerts($company->id, date('Y-m-d'));
+            $props['dpiSyncLogs'] = DpiSyncLog::query()->where('company_id', $company->id)->orderByDesc('id')->limit(20)->get();
             $props['aaConsents'] = AaConsent::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
             $props['outboundMessages'] = OutboundMessage::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get();
         }
@@ -297,12 +353,14 @@ final class ProWorkspaceController extends Controller
                 : null;
             $props['revenueSchedules'] = RevenueSchedule::query()->where('company_id', $company->id)->with('lines')->orderByDesc('id')->limit(15)->get();
             $props['landedCostVouchers'] = LandedCostVoucher::query()->where('company_id', $company->id)->with('items')->orderByDesc('id')->limit(15)->get();
+            $props['workCentres'] = WorkCentre::query()->where('company_id', $company->id)->orderBy('code')->get();
             $props['mrpRuns'] = MrpRun::query()->where('company_id', $company->id)->orderByDesc('id')->limit(10)->get();
         }
 
         if ($activeSection === 'assets') {
             $props['assetRegister'] = $depreciation->getAssetRegisterReport($company->id, $fy->id);
             $props['itDepSchedule'] = $depreciation->runIncomeTaxDepreciationSchedule($company->id, $fy->id, 'web_preview');
+            $props['documents'] = CommercialDocument::query()->where('company_id', $company->id)->where('doc_type', 'PURCHASE_BILL')->orderByDesc('id')->limit(30)->get();
         }
 
         if ($activeSection === 'payroll') {
@@ -332,6 +390,9 @@ final class ProWorkspaceController extends Controller
                 'backup_destinations' => BackupDestination::query()->where('company_id', $company->id)->orderBy('id')->get(),
                 'backups' => DatabaseBackup::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get(),
                 'dpdp_requests' => DpdpErasureRequest::query()->where('company_id', $company->id)->orderByDesc('id')->limit(15)->get(),
+                'attachments' => DocumentAttachment::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get(),
+                'financial_years' => $company->financialYears,
+                'vouchers' => Voucher::query()->where('company_id', $company->id)->orderByDesc('id')->limit(30)->get(),
                 'cash_flow_direct' => $reports->getCashFlowDirect($company->id, $fy->id),
                 'funds_flow' => $reports->getFundsFlowStatement($company->id, $fy->id, closingStockMinor: $stockVal),
             ];

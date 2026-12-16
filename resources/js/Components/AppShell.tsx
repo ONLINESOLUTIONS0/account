@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Command, LogOut, Search, ShoppingCart, Sparkles, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Building2, Command, KeyRound, LogOut, Plus, Search, ShoppingCart, Sparkles, ToggleLeft, ToggleRight, X } from 'lucide-react';
 import { getLabels } from '../i18n/labels';
 
 export interface SharedProps extends Record<string, unknown> {
@@ -47,8 +47,11 @@ const GO_TO_COMMANDS = [
     { label: 'Pro: Invoices & Pipelines', href: '/pro/documents', mode: 'PRO' },
     { label: 'Pro: Aging & MSME 43B(h)', href: '/pro/aging', mode: 'PRO' },
     { label: 'Pro: Inventory & Godowns', href: '/pro/inventory', mode: 'PRO' },
+    { label: 'Pro: Manufacturing, BOMs & Job Work', href: '/pro/manufacturing', mode: 'PRO' },
     { label: 'Pro: Distribution, FEFO Bins & Schemes', href: '/pro/distribution', mode: 'PRO' },
+    { label: 'Pro: Recurring Schedules & Automation', href: '/pro/recurring', mode: 'PRO' },
     { label: 'Pro: AI Intelligence, OCR & 13-Wk Cash', href: '/pro/intelligence', mode: 'PRO' },
+    { label: 'Pro: Budgets & Variance', href: '/pro/budgets', mode: 'PRO' },
     { label: 'Pro: Consolidation, Ind AS 115 & MRP', href: '/pro/consolidation', mode: 'PRO' },
     { label: 'Pro: GST, e-Invoice & TDS', href: '/pro/tax', mode: 'PRO' },
     { label: 'Pro: Banking, BRS, Cheques & FX', href: '/pro/banking', mode: 'PRO' },
@@ -78,6 +81,23 @@ export default function AppShell({
 
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [query, setQuery] = useState('');
+    const [accountModal, setAccountModal] = useState<'closed' | 'company' | 'password'>('closed');
+    const [companyForm, setCompanyForm] = useState({
+        code: '',
+        name: '',
+        state_code: '27',
+        pan: '',
+        gst_scheme: 'REGULAR',
+        ho_gstin: '',
+        fy_code: '2026-27',
+        fy_start_date: '2026-04-01',
+        fy_end_date: '2027-03-31',
+    });
+    const [passwordForm, setPasswordForm] = useState({
+        current_password: '',
+        password: '',
+        password_confirmation: '',
+    });
 
     const toggleMode = () => {
         const nextMode = uiMode === 'SIMPLE' ? 'PRO' : 'SIMPLE';
@@ -107,6 +127,7 @@ export default function AppShell({
                 toggleMode();
             } else if (e.key === 'Escape') {
                 setPaletteOpen(false);
+                setAccountModal('closed');
             }
         };
         window.addEventListener('keydown', onKeyDown);
@@ -122,11 +143,11 @@ export default function AppShell({
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900">
             <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-                    <div className="flex items-center gap-3">
+                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <Link
                             href={uiMode === 'SIMPLE' ? '/simple' : '/pro/overview'}
-                            className="flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white"
+                            className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white"
                         >
                             <Sparkles className="h-4 w-4 text-emerald-400" />
                             <span>LedgerCraft</span>
@@ -137,7 +158,7 @@ export default function AppShell({
                                 aria-label="Active Company"
                                 value={tenant.company.id}
                                 onChange={(e) => router.post('/companies/switch', { company_id: Number(e.target.value) })}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                                className="max-w-[180px] shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
                             >
                                 {tenant.companies.map((c) => (
                                     <option key={c.id} value={c.id}>
@@ -152,7 +173,7 @@ export default function AppShell({
                                 aria-label="Active Branch"
                                 value={tenant.activeBranch?.id ?? ''}
                                 onChange={(e) => router.post('/branches/switch', { branch_id: Number(e.target.value) })}
-                                className="hidden rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
+                                className="hidden max-w-[150px] shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
                             >
                                 {tenant.branches.map((b) => (
                                     <option key={b.id} value={b.id}>
@@ -169,7 +190,7 @@ export default function AppShell({
                                 onChange={(e) =>
                                     router.post('/financial-years/switch', { financial_year_id: Number(e.target.value) })
                                 }
-                                className="hidden rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
+                                className="hidden shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-700 md:inline-block"
                             >
                                 {tenant.financialYears.map((fy) => (
                                     <option key={fy.id} value={fy.id}>
@@ -179,22 +200,22 @@ export default function AppShell({
                             </select>
                         ) : (
                             tenant?.activeFy && (
-                                <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 md:inline-block">
+                                <span className="hidden shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 md:inline-block">
                                     FY {tenant.activeFy.code}
                                 </span>
                             )
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <button
                             type="button"
                             onClick={() => setPaletteOpen(true)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                             title="Alt+G or Ctrl+K"
                         >
                             <Search className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Go To</span>
+                            <span className="hidden lg:inline">Go To</span>
                             <kbd className="rounded bg-slate-100 px-1 text-[10px] text-slate-500">Alt+G</kbd>
                         </button>
 
@@ -241,8 +262,18 @@ export default function AppShell({
 
                         <button
                             type="button"
+                            onClick={() => setAccountModal('company')}
+                            title="Create New Business or Change Password"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                            <Building2 className="h-3.5 w-3.5 text-slate-500" />
+                            <span className="hidden xl:inline">+ Business / Password</span>
+                        </button>
+
+                        <button
+                            type="button"
                             onClick={() => router.post('/logout')}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
                         >
                             <LogOut className="h-3.5 w-3.5" />
                             <span className="hidden sm:inline">{t.logout}</span>
@@ -268,6 +299,188 @@ export default function AppShell({
 
                 {children}
             </main>
+
+            {accountModal !== 'closed' && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <div className="flex gap-2 text-xs font-bold">
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountModal('company')}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 cursor-pointer ${
+                                        accountModal === 'company' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    <span>New Business / Company</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountModal('password')}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 cursor-pointer ${
+                                        accountModal === 'password' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                >
+                                    <KeyRound className="h-3.5 w-3.5" />
+                                    <span>Change Password</span>
+                                </button>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setAccountModal('closed')}
+                                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        {accountModal === 'company' ? (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post('/companies', companyForm, {
+                                        onSuccess: () => {
+                                            setAccountModal('closed');
+                                            setCompanyForm({
+                                                code: '',
+                                                name: '',
+                                                state_code: '27',
+                                                pan: '',
+                                                gst_scheme: 'REGULAR',
+                                                ho_gstin: '',
+                                                fy_code: '2026-27',
+                                                fy_start_date: '2026-04-01',
+                                                fy_end_date: '2027-03-31',
+                                            });
+                                        },
+                                    });
+                                }}
+                                className="space-y-3 text-xs"
+                            >
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                        required
+                                        placeholder="Company Code (e.g. KUM26)"
+                                        value={companyForm.code}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                    <input
+                                        required
+                                        placeholder="Business / Legal Name"
+                                        value={companyForm.name}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, name: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                </div>
+                                <div className="grid grid-cols-3 gap-2">
+                                    <input
+                                        required
+                                        maxLength={2}
+                                        placeholder="State (27)"
+                                        value={companyForm.state_code}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, state_code: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                    <select
+                                        value={companyForm.gst_scheme}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, gst_scheme: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    >
+                                        <option value="REGULAR">Regular GST</option>
+                                        <option value="COMPOSITION">Composition</option>
+                                        <option value="UNREGISTERED">Unregistered</option>
+                                    </select>
+                                    <input
+                                        placeholder="PAN (optional)"
+                                        value={companyForm.pan}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, pan: e.target.value.toUpperCase() }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                </div>
+                                <div className="grid grid-cols-3 gap-2">
+                                    <input
+                                        placeholder="HO GSTIN (opt)"
+                                        value={companyForm.ho_gstin}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, ho_gstin: e.target.value.toUpperCase() }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                    <input
+                                        placeholder="FY Code (2026-27)"
+                                        value={companyForm.fy_code}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, fy_code: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                    <input
+                                        type="date"
+                                        value={companyForm.fy_start_date}
+                                        onChange={(e) => setCompanyForm((p) => ({ ...p, fy_start_date: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-2 py-2"
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                    Create & Switch to Company
+                                </button>
+                            </form>
+                        ) : (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    router.post('/profile/password', passwordForm, {
+                                        onSuccess: () => {
+                                            setAccountModal('closed');
+                                            setPasswordForm({ current_password: '', password: '', password_confirmation: '' });
+                                        },
+                                    });
+                                }}
+                                className="space-y-3 text-xs"
+                            >
+                                <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
+                                    Signed in as <span className="font-bold text-slate-900">{user?.name}</span> ({user?.email})
+                                </div>
+                                <input
+                                    type="password"
+                                    required
+                                    placeholder="Current password"
+                                    value={passwordForm.current_password}
+                                    onChange={(e) => setPasswordForm((p) => ({ ...p, current_password: e.target.value }))}
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                        type="password"
+                                        required
+                                        minLength={8}
+                                        placeholder="New password (8+ chars)"
+                                        value={passwordForm.password}
+                                        onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                    <input
+                                        type="password"
+                                        required
+                                        minLength={8}
+                                        placeholder="Confirm new password"
+                                        value={passwordForm.password_confirmation}
+                                        onChange={(e) => setPasswordForm((p) => ({ ...p, password_confirmation: e.target.value }))}
+                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    className="w-full rounded-xl bg-slate-900 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                                >
+                                    Update Password
+                                </button>
+                            </form>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {paletteOpen && (
                 <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 p-4 pt-20">

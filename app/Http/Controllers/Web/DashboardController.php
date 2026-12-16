@@ -479,7 +479,7 @@ class DashboardController extends Controller
                 gstRateBps: (int) round((float) $data['gst_rate_pct'] * 100),
                 valuationMethod: $data['valuation_method'],
                 sellingPriceMinor: Money::toMinor($data['selling_price']),
-                reorderLevelQty: $data['reorder_level_qty'] ?: '0',
+                reorderLevelQty: ! empty($data['reorder_level_qty']) ? $data['reorder_level_qty'] : '0',
                 actor: $this->actorEmail($request),
             );
 
@@ -612,7 +612,7 @@ class DashboardController extends Controller
                 payeeOrDrawerName: $data['payee_or_drawer_name'],
                 partyId: ! empty($data['party_id']) ? (int) $data['party_id'] : null,
                 chequeBookId: ! empty($data['cheque_book_id']) ? (int) $data['cheque_book_id'] : null,
-                chequeNo: $data['cheque_no'] ?: null,
+                chequeNo: ! empty($data['cheque_no']) ? $data['cheque_no'] : null,
                 isPdc: (bool) ($data['is_pdc'] ?? false),
                 actor: $this->actorEmail($request),
             );
@@ -657,7 +657,7 @@ class DashboardController extends Controller
                 financialYearId: (int) $data['financial_year_id'],
                 bankAccountId: (int) $data['bank_account_id'],
                 amountMinor: Money::toMinor($data['amount']),
-                purposeNote: $data['purpose_note'] ?: null,
+                purposeNote: ! empty($data['purpose_note']) ? $data['purpose_note'] : null,
                 actor: $this->actorEmail($request),
             );
 
@@ -938,7 +938,7 @@ class DashboardController extends Controller
                 (int) $data['company_id'],
                 array_map('intval', $data['destination_ids'] ?? []),
                 $data['format'] ?? 'JSON_BUNDLE',
-                $data['encryption_passphrase'] ?: null,
+                ! empty($data['encryption_passphrase']) ? $data['encryption_passphrase'] : null,
                 true,
                 $this->actorEmail($request),
             );

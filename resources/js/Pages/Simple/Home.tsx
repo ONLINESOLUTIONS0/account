@@ -7,11 +7,14 @@ import {
     Boxes,
     FilePlus2,
     MessageCircle,
+    Printer,
     RotateCcw,
     ScanText,
     ShoppingCart,
+    UserPlus,
 } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
+import SimpleNav from '../../Components/SimpleNav';
 import { getLabels } from '../../i18n/labels';
 import { buildWhatsAppShareUrl, fmtINR } from '../../lib/format';
 
@@ -58,6 +61,8 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
     const [copilotReply, setCopilotReply] = useState<string | null>(null);
     const [copilotLoading, setCopilotLoading] = useState(false);
     const [ocrText, setOcrText] = useState('');
+    const [showPartyQuick, setShowPartyQuick] = useState(false);
+    const [quickParty, setQuickParty] = useState({ party_type: 'CUSTOMER', name: '', phone: '', gstin: '' });
 
     const askCopilot = async (q: string) => {
         const trimmed = q.trim();
@@ -86,6 +91,8 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
     return (
         <AppShell>
             <div className="space-y-6">
+                <SimpleNav />
+
                 {/* Friendly Plain-Language Hero */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -93,14 +100,72 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                             <h1 className="text-2xl font-extrabold text-slate-900">{t.greeting}</h1>
                             <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
                         </div>
-                        <Link
-                            href="/pos"
-                            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-                        >
-                            <ShoppingCart className="h-4 w-4 text-emerald-400" />
-                            <span>{t.posCounter}</span>
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowPartyQuick((v) => !v)}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                            >
+                                <UserPlus className="h-4 w-4 text-emerald-600" />
+                                <span>+ Add Customer / Vendor</span>
+                            </button>
+                            <Link
+                                href="/pos"
+                                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+                            >
+                                <ShoppingCart className="h-4 w-4 text-emerald-400" />
+                                <span>{t.posCounter}</span>
+                            </Link>
+                        </div>
                     </div>
+                    {showPartyQuick && (
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                router.post('/simple/parties', quickParty, {
+                                    onSuccess: () => {
+                                        setShowPartyQuick(false);
+                                        setQuickParty({ party_type: 'CUSTOMER', name: '', phone: '', gstin: '' });
+                                    },
+                                });
+                            }}
+                            className="mt-3 grid gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 sm:grid-cols-5 text-xs"
+                        >
+                            <select
+                                value={quickParty.party_type}
+                                onChange={(e) => setQuickParty((p) => ({ ...p, party_type: e.target.value }))}
+                                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-semibold"
+                            >
+                                <option value="CUSTOMER">Customer</option>
+                                <option value="VENDOR">Vendor / Supplier</option>
+                            </select>
+                            <input
+                                required
+                                placeholder="Name"
+                                value={quickParty.name}
+                                onChange={(e) => setQuickParty((p) => ({ ...p, name: e.target.value }))}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                            />
+                            <input
+                                placeholder="Phone"
+                                value={quickParty.phone}
+                                onChange={(e) => setQuickParty((p) => ({ ...p, phone: e.target.value }))}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                            />
+                            <input
+                                placeholder="GSTIN (optional)"
+                                value={quickParty.gstin}
+                                onChange={(e) => setQuickParty((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                            />
+                            <button
+                                type="submit"
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                            >
+                                Save Party
+                            </button>
+                        </form>
+                    )}
                     <p className="mt-3 rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-800">
                         {t.noJargonTip}
                     </p>
@@ -284,6 +349,14 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <span className="font-bold text-slate-900">{fmtINR(b.grand_total_minor)}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => window.print()}
+                                                title="Print Page / Bill"
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                            >
+                                                <Printer className="h-3.5 w-3.5" />
+                                            </button>
                                             <a
                                                 href={buildWhatsAppShareUrl(b.party?.phone, msg)}
                                                 target="_blank"
