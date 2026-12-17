@@ -236,7 +236,7 @@ final class ChequeAndUpiService
                 throw new AccountingValidationException("Cheque #{$cheque->cheque_no} is {$cheque->status} and cannot be cleared.");
             }
 
-            if ($cheque->status === 'PDC_HOLD') {
+            if ($cheque->status === 'PDC_HOLD' || ($cheque->status === 'DEPOSITED' && $cheque->initial_voucher_id === null)) {
                 $maturityDate = $cheque->cheque_date->format('Y-m-d');
                 if ($clearDate < $maturityDate && ! $forceEarlyPdc) {
                     throw new AccountingValidationException(
@@ -360,6 +360,42 @@ final class ChequeAndUpiService
                 'status' => 'BOUNCED',
                 'reason' => $cheque->bounce_reason,
                 'charges_minor' => $cheque->bounce_charges_minor,
+            ]);
+
+            return $cheque->fresh(['bankAccount', 'party']);
+        });
+    }
+
+    /**
+     * Mark a received, issued, or matured PDC cheque as deposited in the bank clearing queue.
+     */
+    public function depositCheque(
+        int $companyId,
+        int $chequeId,
+        string $depositDate,
+        string $actor = 'system',
+    ): ChequeInstrument {
+        return DB::transaction(function () use ($companyId, $chequeId, $depositDate, $actor): ChequeInstrument {
+            $cheque = ChequeInstrument::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($chequeId);
+
+            if (! in_array($cheque->status, ['RECEIVED', 'ISSUED', 'PDC_HOLD'], true)) {
+                throw new AccountingValidationException("Cheque #{$cheque->cheque_no} in status {$cheque->status} cannot be marked deposited.");
+            }
+            if ($cheque->is_pdc && $depositDate < $cheque->cheque_date->format('Y-m-d')) {
+                throw new AccountingValidationException(
+                    "Post-dated cheque #{$cheque->cheque_no} matures on {$cheque->cheque_date->format('Y-m-d')} and cannot be deposited early."
+                );
+            }
+
+            $cheque->status = 'DEPOSITED';
+            $cheque->save();
+
+            $this->auditLog->append($companyId, 'CHEQUE', $cheque->id, 'DEPOSIT', $actor, after: [
+                'status' => 'DEPOSITED',
+                'deposit_date' => $depositDate,
             ]);
 
             return $cheque->fresh(['bankAccount', 'party']);

@@ -47,7 +47,7 @@ return [
     ],
 
     'upi_pg' => [
-        'webhook_secret' => env('UPI_PG_WEBHOOK_SECRET', 'dev_upi_secret'),
+        'webhook_secret' => env('UPI_PG_WEBHOOK_SECRET'),
     ],
 
     'whatsapp' => [

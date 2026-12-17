@@ -47,8 +47,10 @@ export default function QuickBill({
     }>;
     defaultDate: string;
 }) {
-    const { auth, tenant } = usePage().props as unknown as SharedProps;
+    const { auth, tenant, flash } = usePage().props as unknown as SharedProps;
     const t = getLabels(auth?.user?.locale);
+    const upiMatch = String(flash?.success ?? '').match(/Pay Link:\s*(\S+)/i);
+    const payLinkUrl = upiMatch ? upiMatch[1] : null;
 
     const [partyId, setPartyId] = useState(String(customers[0]?.id ?? ''));
     const [docDate, setDocDate] = useState(defaultDate);
@@ -310,6 +312,19 @@ export default function QuickBill({
                     </form>
 
                     <div className="space-y-4 xl:col-span-4">
+                        {payLinkUrl && (
+                            <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs space-y-2">
+                                <div className="font-bold text-emerald-900">UPI Payment Link Ready</div>
+                                <a
+                                    href={payLinkUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block truncate font-mono font-semibold text-emerald-700 underline"
+                                >
+                                    {payLinkUrl}
+                                </a>
+                            </div>
+                        )}
                         {showNewCustomer && (
                             <form
                                 onSubmit={submitQuickCustomer}

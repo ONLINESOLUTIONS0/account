@@ -94,6 +94,7 @@ export function RecurringPanel({
                             </select>
                         </>
                     )}
+                    <input placeholder="Narration / Description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} className={`${inputCls} sm:col-span-4`} />
                 </div>
                 <button type="submit" className={btnEmeraldCls}>Save Recurring Template</button>
             </form>
@@ -323,6 +324,11 @@ export function DistributionPanel({
                             <input required placeholder="Scheme Name" value={schemeForm.name} onChange={(e) => setSchemeForm((p) => ({ ...p, name: e.target.value }))} className={`${inputCls} col-span-2`} />
                             <input type="number" required placeholder="Min Qty" value={schemeForm.min_qty} onChange={(e) => setSchemeForm((p) => ({ ...p, min_qty: e.target.value }))} className={inputCls} />
                             <input type="number" placeholder="Free Qty" value={schemeForm.free_qty} onChange={(e) => setSchemeForm((p) => ({ ...p, free_qty: e.target.value }))} className={inputCls} />
+                            <input type="number" step="0.1" placeholder="Discount %" value={schemeForm.discount_pct} onChange={(e) => setSchemeForm((p) => ({ ...p, discount_pct: e.target.value }))} className={inputCls} />
+                            <select value={schemeForm.item_id} onChange={(e) => setSchemeForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                <option value="">All Items</option>
+                                {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                            </select>
                             <button type="submit" className={`${btnEmeraldCls} col-span-2`}>Create Trade Scheme</button>
                         </form>
                         <div className="mt-3 max-h-36 overflow-auto divide-y divide-slate-100 text-xs">
@@ -886,7 +892,12 @@ export function ConsolidationPanel({
                             <form
                                 onSubmit={(e) => {
                                     e.preventDefault();
-                                    router.post('/pro/consolidation/members', { group_id: Number(activeGroupId), ...memberForm, company_id: Number(memberForm.company_id) }, { preserveScroll: true });
+                                    router.post('/pro/consolidation/members', {
+                                        group_id: Number(activeGroupId),
+                                        member_company_id: Number(memberForm.company_id),
+                                        role: memberForm.role,
+                                        ownership_bps: memberForm.ownership_bps,
+                                    }, { preserveScroll: true });
                                 }}
                                 className="grid grid-cols-3 gap-1.5 border-t border-slate-200 pt-2"
                             >
@@ -912,7 +923,7 @@ export function ConsolidationPanel({
                                         narration: icForm.narration,
                                     }, { preserveScroll: true });
                                 }}
-                                className="grid grid-cols-4 gap-1.5 border-t border-slate-200 pt-2"
+                                className="grid grid-cols-3 gap-1.5 border-t border-slate-200 pt-2"
                             >
                                 <select value={icForm.seller_company_id} onChange={(e) => setIcForm((p) => ({ ...p, seller_company_id: e.target.value }))} className={selectCls}>
                                     {allCompanies.map((c) => <option key={c.id} value={c.id}>Sell: {c.code}</option>)}
@@ -921,6 +932,8 @@ export function ConsolidationPanel({
                                     {allCompanies.map((c) => <option key={c.id} value={c.id}>Buy: {c.code}</option>)}
                                 </select>
                                 <input required placeholder="Amt ₹" value={icForm.amount} onChange={(e) => setIcForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                                <input type="date" required value={icForm.txn_date} onChange={(e) => setIcForm((p) => ({ ...p, txn_date: e.target.value }))} className={inputCls} />
+                                <input placeholder="IC Narration" value={icForm.narration} onChange={(e) => setIcForm((p) => ({ ...p, narration: e.target.value }))} className={inputCls} />
                                 <button type="submit" className={btnAmberCls}>Post IC Mirror</button>
                             </form>
                         </>
@@ -945,6 +958,8 @@ export function ConsolidationPanel({
                         <form onSubmit={(e) => { e.preventDefault(); router.post('/pro/erp/indas115', indAsForm); }} className="mt-3 grid grid-cols-2 gap-2">
                             <input required placeholder="Contract Ref" value={indAsForm.contract_ref} onChange={(e) => setIndAsForm((p) => ({ ...p, contract_ref: e.target.value }))} className={inputCls} />
                             <input required placeholder="Total Amount" value={indAsForm.total_amount} onChange={(e) => setIndAsForm((p) => ({ ...p, total_amount: e.target.value }))} className={inputCls} />
+                            <input type="number" min="1" required placeholder="Periods (Months)" value={indAsForm.periods_count} onChange={(e) => setIndAsForm((p) => ({ ...p, periods_count: e.target.value }))} className={inputCls} />
+                            <input type="date" required value={indAsForm.start_date} onChange={(e) => setIndAsForm((p) => ({ ...p, start_date: e.target.value }))} className={inputCls} />
                             <select value={indAsForm.deferred_account_id} onChange={(e) => setIndAsForm((p) => ({ ...p, deferred_account_id: e.target.value }))} className={selectCls}>
                                 {ledgerOptions.map((a) => <option key={a.id} value={a.id}>Def: {a.code} {a.name}</option>)}
                             </select>
@@ -989,8 +1004,9 @@ export function ConsolidationPanel({
                                 <option value="VALUE">By Value</option>
                                 <option value="QUANTITY">By Quantity</option>
                             </select>
+                            <input type="date" required value={lcForm.cost_date} onChange={(e) => setLcForm((p) => ({ ...p, cost_date: e.target.value }))} className={inputCls} />
                             <input required placeholder="Freight/Customs ₹" value={lcForm.total_charge} onChange={(e) => setLcForm((p) => ({ ...p, total_charge: e.target.value }))} className={inputCls} />
-                            <button type="submit" disabled={stockLots.length === 0} className={`${btnDarkCls} disabled:opacity-40`}>Capitalize Landed Cost</button>
+                            <button type="submit" disabled={stockLots.length === 0} className={`${btnDarkCls} col-span-2 disabled:opacity-40`}>Capitalize Landed Cost</button>
                         </form>
                         <div className="max-h-36 overflow-auto divide-y divide-slate-100 text-xs">
                             {landedCostVouchers.map((v) => (
@@ -1032,11 +1048,12 @@ export function ConsolidationPanel({
 
                     <div className={cardCls}>
                         <h2 className="text-sm font-bold text-slate-900">Multi-Level BOM MRP Netting ({mrpRuns.length})</h2>
-                        <form onSubmit={(e) => { e.preventDefault(); router.post('/pro/erp/mrp', mrpForm); }} className="mt-3 grid gap-2 sm:grid-cols-4">
+                        <form onSubmit={(e) => { e.preventDefault(); router.post('/pro/erp/mrp', mrpForm); }} className="mt-3 grid gap-2 sm:grid-cols-5">
                             <select value={mrpForm.item_id} onChange={(e) => setMrpForm((p) => ({ ...p, item_id: e.target.value }))} className={`${selectCls} sm:col-span-2`}>
                                 {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
                             </select>
                             <input type="number" required placeholder="Demand Qty" value={mrpForm.qty} onChange={(e) => setMrpForm((p) => ({ ...p, qty: e.target.value }))} className={inputCls} />
+                            <input type="date" required value={mrpForm.run_date} onChange={(e) => setMrpForm((p) => ({ ...p, run_date: e.target.value }))} className={inputCls} />
                             <button type="submit" className={btnDarkCls}>Run MRP</button>
                         </form>
                         <div className="mt-3 divide-y divide-slate-100 text-xs">

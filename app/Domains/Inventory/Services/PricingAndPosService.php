@@ -14,18 +14,24 @@ use App\Domains\Inventory\Models\PosInvoice;
 use App\Domains\Inventory\Models\PosSession;
 use App\Domains\Inventory\Models\PriceList;
 use App\Domains\Inventory\Models\PriceListItem;
+use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\Company;
+use App\Domains\Organization\Models\FinancialYear;
+use App\Domains\Parties\Models\CommercialDocument;
+use App\Domains\Parties\Models\Party;
+use App\Domains\Parties\Services\CommercialPipelineService;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Handles Multi-Tier Price Lists (Retail/Wholesale/Dealer) and Retail POS Sessions,
- * Split Tender Checkout (Cash/UPI/Card), Stock Deduction, and Thermal Receipt Generation.
+ * Split Tender Checkout (Cash/UPI/Card), Stock Deduction, Order Receiving, and Thermal Receipt Generation.
  */
 final class PricingAndPosService
 {
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly LedgerService $ledger,
+        private readonly CommercialPipelineService $pipeline,
     ) {}
 
     /**
@@ -43,20 +49,28 @@ final class PricingAndPosService
         return DB::transaction(function () use (
             $companyId, $code, $name, $tier, $effectiveFrom, $effectiveTo, $entries
         ): PriceList {
+            $cleanTier = strtoupper(trim($tier));
+            if (! in_array($cleanTier, ['RETAIL', 'WHOLESALE', 'DEALER', 'CUSTOM'], true)) {
+                throw new AccountingValidationException("Invalid price list tier: {$tier}");
+            }
+
             $pl = PriceList::query()->create([
                 'company_id' => $companyId,
                 'code' => strtoupper(trim($code)),
                 'name' => trim($name),
-                'tier' => strtoupper(trim($tier)),
+                'tier' => $cleanTier,
                 'effective_from' => $effectiveFrom,
                 'effective_to' => $effectiveTo,
                 'is_active' => true,
             ]);
 
             foreach ($entries as $e) {
+                $itemId = (int) $e['item_id'];
+                Item::query()->where('company_id', $companyId)->findOrFail($itemId);
+
                 PriceListItem::query()->create([
                     'price_list_id' => $pl->id,
-                    'item_id' => (int) $e['item_id'],
+                    'item_id' => $itemId,
                     'min_qty' => bcadd((string) ($e['min_qty'] ?? 1), '0', 6),
                     'unit_price_minor' => (int) $e['unit_price_minor'],
                     'discount_bps' => (int) ($e['discount_bps'] ?? 0),
@@ -125,6 +139,8 @@ final class PricingAndPosService
         string $cashierName,
         int $openingCashMinor = 0,
     ): PosSession {
+        Branch::query()->where('company_id', $companyId)->findOrFail($branchId);
+        FinancialYear::query()->where('company_id', $companyId)->findOrFail($financialYearId);
         Godown::query()->where('company_id', $companyId)->findOrFail($godownId);
 
         return PosSession::query()->create([
@@ -158,15 +174,19 @@ final class PricingAndPosService
         string $actor = 'pos_cashier',
         ?string $idempotencyKey = null,
         ?string $offlineBillNo = null,
+        ?string $serviceMode = null,
+        ?string $orderReference = null,
     ): PosInvoice {
         if ($items === [] || $payments === []) {
             throw new AccountingValidationException('POS bill requires items and payment tender lines.');
         }
 
         $cleanKey = $idempotencyKey !== null && trim($idempotencyKey) !== '' ? trim($idempotencyKey) : null;
+        $cleanServiceMode = $serviceMode !== null && trim($serviceMode) !== '' ? strtoupper(trim($serviceMode)) : null;
+        $cleanOrderRef = $orderReference !== null && trim($orderReference) !== '' ? mb_substr(trim($orderReference), 0, 80) : null;
 
         return DB::transaction(function () use (
-            $companyId, $sessionId, $billDate, $items, $payments, $partyId, $priceListId, $actor, $cleanKey, $offlineBillNo
+            $companyId, $sessionId, $billDate, $items, $payments, $partyId, $priceListId, $actor, $cleanKey, $offlineBillNo, $cleanServiceMode, $cleanOrderRef
         ): PosInvoice {
             if ($cleanKey !== null) {
                 $existing = PosInvoice::query()
@@ -188,18 +208,22 @@ final class PricingAndPosService
             }
 
             $company = Company::query()->findOrFail($companyId);
-            $taxableSum = $cgstSum = $sgstSum = 0;
+            $taxableSum = $cgstSum = $sgstSum = $discountSum = 0;
             $receiptLines = [];
 
             foreach ($items as $row) {
                 $item = Item::query()->where('company_id', $companyId)->findOrFail((int) $row['item_id']);
                 $qty = bcadd((string) $row['quantity'], '0', 6);
                 $priceInfo = $this->resolveItemPrice($companyId, $item->id, $qty, $priceListId, $billDate);
-                $unitPrice = (int) ($row['unit_price_minor'] ?? $priceInfo['unit_price_minor']);
+                $unitPrice = isset($row['unit_price_minor']) ? (int) $row['unit_price_minor'] : $priceInfo['unit_price_minor'];
                 $gross = (int) round((float) bcmul($qty, (string) $unitPrice, 4));
-                $disc = $priceInfo['discount_bps'] > 0
-                    ? (int) round(($gross * $priceInfo['discount_bps']) / 10000)
-                    : 0;
+                $effDiscBps = isset($row['discount_bps'])
+                    ? max(0, min(10000, (int) $row['discount_bps']))
+                    : $priceInfo['discount_bps'];
+                $disc = isset($row['discount_minor']) && (int) $row['discount_minor'] >= 0
+                    ? min($gross, (int) $row['discount_minor'])
+                    : ($effDiscBps > 0 ? min($gross, (int) round(($gross * $effDiscBps) / 10000)) : 0);
+                $discountSum += $disc;
                 $net = max(0, $gross - $disc);
 
                 $taxInclusive = (bool) ($row['tax_inclusive'] ?? true);
@@ -217,7 +241,7 @@ final class PricingAndPosService
                 $cgstSum += $cgst;
                 $sgstSum += $sgst;
 
-                $this->inventory->recordOutward(
+                $outward = $this->inventory->recordOutward(
                     companyId: $companyId,
                     branchId: $session->branch_id,
                     godownId: $session->godown_id,
@@ -230,10 +254,18 @@ final class PricingAndPosService
                 );
 
                 $receiptLines[] = [
+                    'item_id' => $item->id,
                     'sku' => $item->sku,
                     'name' => $item->name,
                     'qty' => $qty,
                     'unit_price_minor' => $unitPrice,
+                    'discount_bps' => $effDiscBps,
+                    'discount_minor' => $disc,
+                    'gst_rate_bps' => $item->gst_rate_bps,
+                    'taxable_minor' => $taxable,
+                    'cgst_minor' => $cgst,
+                    'sgst_minor' => $sgst,
+                    'cost_unit_minor' => $outward['unit_cost_minor'],
                     'line_total_minor' => $taxable + $cgst + $sgst,
                 ];
             }
@@ -296,11 +328,15 @@ final class PricingAndPosService
             $thermal = [
                 'width_mm' => 80,
                 'store_name' => $company->name,
+                'business_category' => $company->resolvedBusinessCategory(),
                 'receipt_no' => $receiptNo,
                 'date' => $billDate,
                 'counter' => $session->counter_code,
                 'cashier' => $session->cashier_name,
+                'service_mode' => $cleanServiceMode,
+                'order_reference' => $cleanOrderRef,
                 'items' => $receiptLines,
+                'discount_minor' => $discountSum,
                 'taxable_minor' => $taxableSum,
                 'cgst_minor' => $cgstSum,
                 'sgst_minor' => $sgstSum,
@@ -312,15 +348,20 @@ final class PricingAndPosService
                 'company_id' => $companyId,
                 'pos_session_id' => $session->id,
                 'party_id' => $partyId,
+                'price_list_id' => $priceListId,
                 'voucher_id' => $voucher->id,
                 'receipt_no' => $receiptNo,
                 'idempotency_key' => $cleanKey,
                 'offline_bill_no' => $offlineBillNo ? trim($offlineBillNo) : null,
                 'bill_date' => $billDate,
+                'service_mode' => $cleanServiceMode,
+                'order_reference' => $cleanOrderRef,
+                'discount_minor' => $discountSum,
                 'taxable_minor' => $taxableSum,
                 'cgst_minor' => $cgstSum,
                 'sgst_minor' => $sgstSum,
                 'grand_total_minor' => $grandTotal,
+                'status' => 'COMPLETED',
                 'payments_json' => $payments,
                 'thermal_payload_json' => $thermal,
             ]);
@@ -354,6 +395,171 @@ final class PricingAndPosService
             $session->save();
 
             return $session->fresh();
+        });
+    }
+
+    /**
+     * Record a Paid-In float top-up or Safe Drop cash removal on an open POS shift.
+     */
+    public function adjustDrawerCash(
+        int $companyId,
+        int $sessionId,
+        string $direction,
+        int $amountMinor,
+        string $reason = 'Counter Cash Adjustment',
+        string $actor = 'pos_cashier',
+    ): PosSession {
+        if ($amountMinor <= 0) {
+            throw new AccountingValidationException('Drawer cash adjustment amount must be > 0.');
+        }
+
+        $dir = strtoupper(trim($direction));
+        if (! in_array($dir, ['IN', 'OUT'], true)) {
+            throw new AccountingValidationException("Direction must be IN or OUT (got {$direction}).");
+        }
+
+        return DB::transaction(function () use ($companyId, $sessionId, $dir, $amountMinor): PosSession {
+            $session = PosSession::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($sessionId);
+
+            if ($session->status !== 'OPEN') {
+                throw new AccountingValidationException("POS session {$session->counter_code} is CLOSED.");
+            }
+
+            if ($dir === 'OUT') {
+                if ($amountMinor > $session->expected_cash_minor) {
+                    throw new AccountingValidationException('Drawer drop exceeds current expected cash balance.');
+                }
+                $session->cash_out_minor += $amountMinor;
+                $session->expected_cash_minor -= $amountMinor;
+            } else {
+                $session->cash_in_minor += $amountMinor;
+                $session->expected_cash_minor += $amountMinor;
+            }
+
+            $session->save();
+
+            return $session->fresh();
+        });
+    }
+
+    /**
+     * Process a full POS receipt return: reverses the GL voucher, restores godown inventory,
+     * and adjusts open session tender totals cleanly.
+     */
+    public function returnPosBill(
+        int $companyId,
+        int $posInvoiceId,
+        string $returnDate,
+        string $reason = 'Customer Return at POS',
+        string $actor = 'pos_cashier',
+    ): PosInvoice {
+        return DB::transaction(function () use ($companyId, $posInvoiceId, $returnDate, $reason, $actor): PosInvoice {
+            $invoice = PosInvoice::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($posInvoiceId);
+
+            if ($invoice->status === 'RETURNED') {
+                throw new AccountingValidationException("POS receipt {$invoice->receipt_no} has already been returned.");
+            }
+
+            $session = PosSession::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($invoice->pos_session_id);
+
+            $revRes = $this->ledger->reverseVoucher(
+                companyId: $companyId,
+                voucherId: $invoice->voucher_id,
+                reversalDate: $returnDate,
+                reason: "POS Return {$invoice->receipt_no}: {$reason}",
+                actor: $actor,
+            );
+            $reversalVoucherId = $revRes['reversal_voucher']->id;
+
+            foreach (($invoice->thermal_payload_json['items'] ?? []) as $line) {
+                $itemId = ! empty($line['item_id'])
+                    ? (int) $line['item_id']
+                    : (int) Item::query()->where('company_id', $companyId)->where('sku', (string) ($line['sku'] ?? ''))->value('id');
+                if ($itemId <= 0) {
+                    continue;
+                }
+                $item = Item::query()->where('company_id', $companyId)->with('bundleComponents')->find($itemId);
+                if (! $item || $item->item_type === 'SERVICE') {
+                    continue;
+                }
+
+                $qty = (string) ($line['qty'] ?? '1');
+                if ($item->item_type === 'BUNDLE') {
+                    foreach ($item->bundleComponents as $comp) {
+                        $compQty = bcmul(bcadd($qty, '0', 6), (string) $comp->quantity, 6);
+                        $compItem = Item::query()->where('company_id', $companyId)->find($comp->component_item_id);
+                        if ($compItem && $compItem->item_type !== 'SERVICE') {
+                            $this->inventory->recordInward(
+                                companyId: $companyId,
+                                branchId: $session->branch_id,
+                                godownId: $session->godown_id,
+                                itemId: $compItem->id,
+                                qty: $compQty,
+                                unitCostMinor: $compItem->standard_cost_minor,
+                                movementDate: $returnDate,
+                                movementType: 'RETURN_IN',
+                                referenceType: 'POS_RETURN',
+                                referenceId: $invoice->id,
+                                voucherId: $reversalVoucherId,
+                                notes: "POS Bundle Return {$invoice->receipt_no}",
+                            );
+                        }
+                    }
+                    continue;
+                }
+
+                $costMinor = isset($line['cost_unit_minor']) && (int) $line['cost_unit_minor'] > 0
+                    ? (int) $line['cost_unit_minor']
+                    : $item->standard_cost_minor;
+
+                $this->inventory->recordInward(
+                    companyId: $companyId,
+                    branchId: $session->branch_id,
+                    godownId: $session->godown_id,
+                    itemId: $item->id,
+                    qty: $qty,
+                    unitCostMinor: $costMinor,
+                    movementDate: $returnDate,
+                    movementType: 'RETURN_IN',
+                    referenceType: 'POS_RETURN',
+                    referenceId: $invoice->id,
+                    voucherId: $reversalVoucherId,
+                    notes: "POS Return {$invoice->receipt_no}",
+                );
+            }
+
+            if ($session->status === 'OPEN') {
+                foreach ($invoice->payments_json ?? [] as $p) {
+                    $method = strtoupper((string) ($p['method'] ?? ''));
+                    $amt = (int) ($p['amount_minor'] ?? 0);
+                    if ($method === 'CASH') {
+                        $session->cash_sales_minor = max(0, $session->cash_sales_minor - $amt);
+                        $session->expected_cash_minor = max(0, $session->expected_cash_minor - $amt);
+                    } elseif ($method === 'UPI') {
+                        $session->upi_sales_minor = max(0, $session->upi_sales_minor - $amt);
+                    } elseif ($method === 'CARD') {
+                        $session->card_sales_minor = max(0, $session->card_sales_minor - $amt);
+                    }
+                }
+                $session->save();
+            }
+
+            $invoice->status = 'RETURNED';
+            $invoice->return_voucher_id = $reversalVoucherId;
+            $invoice->returned_at = now();
+            $invoice->return_reason = mb_substr(trim($reason), 0, 255);
+            $invoice->save();
+
+            return $invoice->fresh();
         });
     }
 
@@ -395,6 +601,8 @@ final class PricingAndPosService
                 actor: $actor,
                 idempotencyKey: $key,
                 offlineBillNo: isset($bill['offline_bill_no']) ? (string) $bill['offline_bill_no'] : null,
+                serviceMode: isset($bill['service_mode']) ? (string) $bill['service_mode'] : null,
+                orderReference: isset($bill['order_reference']) ? (string) $bill['order_reference'] : null,
             );
         }
 
@@ -403,5 +611,200 @@ final class PricingAndPosService
             'skipped_or_deduped_count' => $deduped,
             'invoices' => $synced,
         ];
+    }
+
+    /**
+     * Counter Purchase Order Receive / Direct Stock Inward for Salesperson POS:
+     * converts an OPEN/PARTIALLY_CONVERTED PURCHASE_ORDER into a GRN (when selected)
+     * and atomically records physical stock inward so items become sellable immediately.
+     *
+     * @param list<array{
+     *   source_line_id?:int|null,
+     *   item_id?:int|null,
+     *   quantity:string|int,
+     *   batch_no?:string|null,
+     *   expiry_date?:string|null,
+     *   serial_nos?:list<string>
+     * }> $lines
+     * @return array{grn:CommercialDocument|null, po:CommercialDocument|null, received_lines:int}
+     */
+    public function receivePurchaseOrderAtPos(
+        int $companyId,
+        int $sessionId,
+        ?int $purchaseOrderId,
+        int $godownId,
+        string $receiveDate,
+        array $lines,
+        ?int $supplierId = null,
+        ?string $challanNo = null,
+        string $actor = 'pos_cashier',
+    ): array {
+        if ($lines === []) {
+            throw new AccountingValidationException('At least one received line quantity is required.');
+        }
+
+        return DB::transaction(function () use (
+            $companyId, $sessionId, $purchaseOrderId, $godownId, $receiveDate, $lines, $supplierId, $challanNo, $actor
+        ): array {
+            $session = PosSession::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($sessionId);
+
+            if ($session->status !== 'OPEN') {
+                throw new AccountingValidationException("POS session {$session->counter_code} is CLOSED. Open a shift before receiving stock.");
+            }
+
+            Godown::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->findOrFail($godownId);
+
+            $cleanChallan = $challanNo !== null && trim($challanNo) !== '' ? trim($challanNo) : null;
+            $grn = null;
+            $po = null;
+            $receivedCount = 0;
+
+            if ($purchaseOrderId !== null) {
+                $po = CommercialDocument::query()
+                    ->where('company_id', $companyId)
+                    ->where('doc_type', 'PURCHASE_ORDER')
+                    ->with('lines')
+                    ->lockForUpdate()
+                    ->findOrFail($purchaseOrderId);
+
+                if (! in_array($po->status, ['OPEN', 'PARTIALLY_CONVERTED'], true)) {
+                    throw new AccountingValidationException("Purchase Order {$po->doc_no} is already {$po->status}.");
+                }
+
+                $poLinesById = $po->lines->keyBy('id');
+                $lineQuantities = [];
+                $metaBySourceLine = [];
+
+                foreach ($lines as $row) {
+                    $srcLineId = isset($row['source_line_id']) ? (int) $row['source_line_id'] : 0;
+                    $qty = bcadd((string) $row['quantity'], '0', 6);
+                    if ($srcLineId <= 0 || bccomp($qty, '0', 6) <= 0) {
+                        continue;
+                    }
+                    $srcLine = $poLinesById->get($srcLineId);
+                    if (! $srcLine) {
+                        throw new AccountingValidationException("Line #{$srcLineId} does not belong to Purchase Order {$po->doc_no}.");
+                    }
+                    $lineQuantities[$srcLineId] = $qty;
+                    $metaBySourceLine[$srcLineId] = [
+                        'batch_no' => ! empty($row['batch_no']) ? trim((string) $row['batch_no']) : null,
+                        'expiry_date' => ! empty($row['expiry_date']) ? trim((string) $row['expiry_date']) : null,
+                        'serial_nos' => array_values(array_filter(array_map('strval', $row['serial_nos'] ?? []), fn (string $s): bool => trim($s) !== '')),
+                    ];
+                }
+
+                if ($lineQuantities === []) {
+                    throw new AccountingValidationException('Enter a positive received quantity for at least one Purchase Order item.');
+                }
+
+                $grn = $this->pipeline->convertDocument(
+                    companyId: $companyId,
+                    sourceDocumentId: $po->id,
+                    targetDocType: 'GRN',
+                    docDate: $receiveDate,
+                    lineQuantities: $lineQuantities,
+                    postImmediately: false,
+                    actor: $actor,
+                );
+
+                foreach ($lineQuantities as $srcLineId => $qty) {
+                    $srcLine = $poLinesById->get($srcLineId);
+                    if (! $srcLine || ! $srcLine->item_id) {
+                        continue;
+                    }
+                    $item = Item::query()->where('company_id', $companyId)->findOrFail((int) $srcLine->item_id);
+                    $unitCostMinor = (int) $srcLine->unit_price_minor > 0
+                        ? (int) $srcLine->unit_price_minor
+                        : (int) $item->standard_cost_minor;
+                    $meta = $metaBySourceLine[$srcLineId];
+                    $note = "POS GRN {$grn->doc_no} (PO {$po->doc_no})";
+                    if ($cleanChallan !== null) {
+                        $note .= " | Challan: {$cleanChallan}";
+                    }
+
+                    $this->inventory->recordInward(
+                        companyId: $companyId,
+                        branchId: $session->branch_id,
+                        godownId: $godownId,
+                        itemId: $item->id,
+                        qty: $qty,
+                        unitCostMinor: $unitCostMinor,
+                        movementDate: $receiveDate,
+                        movementType: 'PURCHASE_IN',
+                        unitId: $srcLine->unit_id ? (int) $srcLine->unit_id : $item->base_unit_id,
+                        batchNo: $meta['batch_no'],
+                        expiryDate: $meta['expiry_date'],
+                        serialNos: $meta['serial_nos'],
+                        referenceType: 'COMMERCIAL_DOC',
+                        referenceId: $grn->id,
+                        notes: $note,
+                    );
+                    $receivedCount++;
+                }
+
+                return [
+                    'grn' => $grn->fresh('lines'),
+                    'po' => $po->fresh(),
+                    'received_lines' => $receivedCount,
+                ];
+            }
+
+            // Direct Stock Inward at POS Counter (when goods arrive without a prior PO)
+            $vendorName = $supplierId
+                ? (Party::query()->where('company_id', $companyId)->findOrFail($supplierId)->name)
+                : null;
+
+            foreach ($lines as $row) {
+                $itemId = isset($row['item_id']) ? (int) $row['item_id'] : 0;
+                $qty = bcadd((string) $row['quantity'], '0', 6);
+                if ($itemId <= 0 || bccomp($qty, '0', 6) <= 0) {
+                    continue;
+                }
+
+                $item = Item::query()->where('company_id', $companyId)->findOrFail($itemId);
+                $note = "POS Direct Stock Receive ({$session->counter_code})";
+                if ($vendorName !== null) {
+                    $note .= " | Supplier: {$vendorName}";
+                }
+                if ($cleanChallan !== null) {
+                    $note .= " | Ref: {$cleanChallan}";
+                }
+
+                $this->inventory->recordInward(
+                    companyId: $companyId,
+                    branchId: $session->branch_id,
+                    godownId: $godownId,
+                    itemId: $item->id,
+                    qty: $qty,
+                    unitCostMinor: (int) $item->standard_cost_minor,
+                    movementDate: $receiveDate,
+                    movementType: 'PURCHASE_IN',
+                    unitId: $item->base_unit_id,
+                    batchNo: ! empty($row['batch_no']) ? trim((string) $row['batch_no']) : null,
+                    expiryDate: ! empty($row['expiry_date']) ? trim((string) $row['expiry_date']) : null,
+                    serialNos: array_values(array_filter(array_map('strval', $row['serial_nos'] ?? []), fn (string $s): bool => trim($s) !== '')),
+                    referenceType: 'POS_RECEIVE',
+                    referenceId: $session->id,
+                    notes: $note,
+                );
+                $receivedCount++;
+            }
+
+            if ($receivedCount === 0) {
+                throw new AccountingValidationException('Enter at least one item and positive quantity to receive.');
+            }
+
+            return [
+                'grn' => null,
+                'po' => null,
+                'received_lines' => $receivedCount,
+            ];
+        });
     }
 }

@@ -369,7 +369,11 @@ final class NextGenErpController extends Controller
             'reporting_currency' => ['nullable', 'string', 'size:3'],
         ]);
 
-        return response()->json(['data' => $cons->createGroup($data['code'], $data['name'], $data['reporting_currency'] ?? 'INR')], 201);
+        try {
+            return response()->json(['data' => $cons->createGroup($data['code'], $data['name'], $data['reporting_currency'] ?? 'INR')], 201);
+        } catch (AccountingException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
     }
 
     public function addGroupMember(Request $request, int $groupId, ConsolidationService $cons): JsonResponse
@@ -383,9 +387,15 @@ final class NextGenErpController extends Controller
         $user = $request->user();
         abort_unless($user && ($user->is_super_admin || $user->companyMemberships()->where('company_id', (int) $data['company_id'])->where('is_active', true)->exists()), 403);
 
-        return response()->json([
-            'data' => $cons->addMember($groupId, (int) $data['company_id'], $data['role'] ?? 'SUBSIDIARY', (int) ($data['ownership_bps'] ?? 10000)),
-        ], 201);
+        try {
+            $cons->assertUserGroupAccess($groupId, (int) $user->id, (bool) $user->is_super_admin);
+
+            return response()->json([
+                'data' => $cons->addMember($groupId, (int) $data['company_id'], $data['role'] ?? 'SUBSIDIARY', (int) ($data['ownership_bps'] ?? 10000)),
+            ], 201);
+        } catch (AccountingException $e) {
+            return response()->json(['error' => $e->getMessage()], 403);
+        }
     }
 
     public function postIntercompany(Request $request, int $groupId, ConsolidationService $cons): JsonResponse
@@ -404,22 +414,37 @@ final class NextGenErpController extends Controller
         $hasBuyer = $user && ($user->is_super_admin || $user->companyMemberships()->where('company_id', (int) $data['buyer_company_id'])->where('is_active', true)->exists());
         abort_unless($hasSeller && $hasBuyer, 403);
 
-        return response()->json([
-            'data' => $cons->postIntercompanyTransaction(
-                $groupId,
-                (int) $data['seller_company_id'],
-                (int) $data['buyer_company_id'],
-                (int) $data['amount_minor'],
-                $data['txn_date'],
-                $data['fy_code'] ?? '2026-27',
-                $data['narration'] ?? 'Intercompany Transfer',
-                $this->actorEmail($request),
-            ),
-        ], 201);
+        try {
+            $cons->assertUserGroupAccess($groupId, (int) $user->id, (bool) $user->is_super_admin);
+
+            return response()->json([
+                'data' => $cons->postIntercompanyTransaction(
+                    $groupId,
+                    (int) $data['seller_company_id'],
+                    (int) $data['buyer_company_id'],
+                    (int) $data['amount_minor'],
+                    $data['txn_date'],
+                    $data['fy_code'] ?? '2026-27',
+                    $data['narration'] ?? 'Intercompany Transfer',
+                    $this->actorEmail($request),
+                ),
+            ], 201);
+        } catch (AccountingException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
     }
 
     public function consolidatedReport(Request $request, int $groupId, ConsolidationService $cons): JsonResponse
     {
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+
+        try {
+            $cons->assertUserGroupAccess($groupId, (int) $user->id, (bool) $user->is_super_admin);
+        } catch (AccountingException $e) {
+            return response()->json(['error' => $e->getMessage()], 403);
+        }
+
         return response()->json([
             'data' => $cons->getConsolidatedStatements($groupId, (string) $request->query('fy_code', '2026-27')),
         ]);

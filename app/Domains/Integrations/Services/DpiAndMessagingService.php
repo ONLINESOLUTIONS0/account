@@ -277,7 +277,10 @@ final class DpiAndMessagingService
         string $signatureHeader,
         array $payload,
     ): array {
-        $secret = (string) config('services.upi_pg.webhook_secret', 'dev_upi_secret');
+        $secret = trim((string) config('services.upi_pg.webhook_secret', ''));
+        if ($secret === '') {
+            throw new AccountingValidationException('UPI payment gateway webhook secret is not configured.');
+        }
         $expected = hash_hmac('sha256', $rawBody, $secret);
         if (! hash_equals($expected, trim($signatureHeader))) {
             throw new AccountingValidationException('Invalid UPI payment gateway webhook signature.');

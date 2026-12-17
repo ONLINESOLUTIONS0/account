@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ledgercraft-pwa-v2';
-const STATIC_URLS = ['/manifest.webmanifest'];
+const CACHE_NAME = 'ledgercraft-pwa-v3';
+const STATIC_URLS = ['/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -36,7 +36,7 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    if (url.pathname === '/pos') {
+    if (url.pathname === '/pos' && req.mode === 'navigate' && !req.headers.get('X-Inertia')) {
         event.respondWith(
             fetch(req)
                 .then((res) => {

@@ -1,8 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Sparkles, UserPlus } from 'lucide-react';
+import { CATEGORY_CODES, resolveCategoryMeta, type BusinessCategoryInfo } from '../../lib/businessCategories';
 
-export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
+const INDIA_GST_STATES: Array<[string, string]> = [
+    ['01', '01 · Jammu & Kashmir'], ['02', '02 · Himachal Pradesh'], ['03', '03 · Punjab'],
+    ['04', '04 · Chandigarh'], ['05', '05 · Uttarakhand'], ['06', '06 · Haryana'],
+    ['07', '07 · Delhi'], ['08', '08 · Rajasthan'], ['09', '09 · Uttar Pradesh'],
+    ['10', '10 · Bihar'], ['11', '11 · Sikkim'], ['12', '12 · Arunachal Pradesh'],
+    ['13', '13 · Nagaland'], ['14', '14 · Manipur'], ['15', '15 · Mizoram'],
+    ['16', '16 · Tripura'], ['17', '17 · Meghalaya'], ['18', '18 · Assam'],
+    ['19', '19 · West Bengal'], ['20', '20 · Jharkhand'], ['21', '21 · Odisha'],
+    ['22', '22 · Chhattisgarh'], ['23', '23 · Madhya Pradesh'], ['24', '24 · Gujarat'],
+    ['26', '26 · Dadra & Nagar Haveli and Daman & Diu'], ['27', '27 · Maharashtra'],
+    ['29', '29 · Karnataka'], ['30', '30 · Goa'], ['31', '31 · Lakshadweep'],
+    ['32', '32 · Kerala'], ['33', '33 · Tamil Nadu'], ['34', '34 · Puducherry'],
+    ['35', '35 · Andaman & Nicobar'], ['36', '36 · Telangana'], ['37', '37 · Andhra Pradesh'],
+    ['38', '38 · Ladakh'],
+];
+
+export default function Login({
+    canDemoLogin,
+    businessCategories,
+}: {
+    canDemoLogin: boolean;
+    businessCategories?: Record<string, BusinessCategoryInfo>;
+}) {
     const { errors: sharedErrors } = usePage().props as { errors: Record<string, string> };
     const [tab, setTab] = useState<'login' | 'register'>('login');
     const [showPassword, setShowPassword] = useState(false);
@@ -16,6 +39,7 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
         password: '',
         password_confirmation: '',
         business_name: '',
+        business_category: 'GENERAL_RETAIL',
         state_code: '27',
         ui_mode: 'SIMPLE' as 'SIMPLE' | 'PRO',
         locale: 'hinglish' as 'en' | 'hi' | 'hinglish',
@@ -252,13 +276,38 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                                 />
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div>
+                                <label className="mb-1 block text-xs font-semibold text-slate-600">Store Business Category</label>
+                                <select
+                                    value={regForm.data.business_category}
+                                    onChange={(e) => regForm.setData('business_category', e.target.value)}
+                                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                                >
+                                    {CATEGORY_CODES.map((code) => {
+                                        const meta = resolveCategoryMeta(code, businessCategories);
+                                        return <option key={code} value={code}>{meta.label}</option>;
+                                    })}
+                                </select>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                                <div>
+                                    <label className="mb-1 block text-xs font-semibold text-slate-600">State (GST)</label>
+                                    <select
+                                        value={regForm.data.state_code}
+                                        onChange={(e) => regForm.setData('state_code', e.target.value)}
+                                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm"
+                                    >
+                                        {INDIA_GST_STATES.map(([code, label]) => (
+                                            <option key={code} value={code}>{label}</option>
+                                        ))}
+                                    </select>
+                                </div>
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-slate-600">Language</label>
                                     <select
                                         value={regForm.data.locale}
                                         onChange={(e) => regForm.setData('locale', e.target.value as 'en' | 'hi' | 'hinglish')}
-                                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm"
                                     >
                                         <option value="hinglish">Hinglish</option>
                                         <option value="hi">हिन्दी</option>
@@ -270,7 +319,7 @@ export default function Login({ canDemoLogin }: { canDemoLogin: boolean }) {
                                     <select
                                         value={regForm.data.ui_mode}
                                         onChange={(e) => regForm.setData('ui_mode', e.target.value as 'SIMPLE' | 'PRO')}
-                                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm"
                                     >
                                         <option value="SIMPLE">Simple Mode</option>
                                         <option value="PRO">Pro / CA Mode</option>

@@ -123,6 +123,8 @@ export default function ProWorkspace(props: Record<string, any>) {
         auditLogs = [],
         auditDiffs = [],
         enterpriseSummary,
+        pendingPoCount = 0,
+        todayPosCount = 0,
     } = props;
 
     const [dayBookFilter, setDayBookFilter] = useState<string>('ALL');
@@ -140,6 +142,24 @@ export default function ProWorkspace(props: Record<string, any>) {
 
     const [quickLedgerOpen, setQuickLedgerOpen] = useState(false);
     const [newLedger, setNewLedger] = useState({ group_id: String(groups[0]?.id ?? ''), code: '', name: '' });
+
+    useEffect(() => {
+        if (groups.length > 0 && !newLedger.group_id) {
+            setNewLedger((p) => ({ ...p, group_id: String(groups[0].id) }));
+        }
+    }, [groups, newLedger.group_id]);
+
+    useEffect(() => {
+        if (accounts.length > 0) {
+            setLines((prev) =>
+                prev.map((l, idx) =>
+                    l.account_id
+                        ? l
+                        : { ...l, account_id: String((idx === 0 ? accounts[0] : accounts[1] ?? accounts[0])?.id ?? '') }
+                )
+            );
+        }
+    }, [accounts]);
 
     const totals = useMemo(() => {
         let dr = 0;
@@ -250,6 +270,9 @@ export default function ProWorkspace(props: Record<string, any>) {
                         parties={parties}
                         items={items}
                         reorderAlerts={reorderAlerts}
+                        expiryAlerts={expiryAlerts}
+                        pendingPoCount={pendingPoCount}
+                        todayPosCount={todayPosCount}
                     />
                 )}
 
@@ -417,6 +440,9 @@ export default function ProWorkspace(props: Record<string, any>) {
                                             <option value="ALL">All Types ({dayBook.length})</option>
                                             {VOUCHER_TYPES.map((vt) => <option key={vt} value={vt}>{vt}</option>)}
                                         </select>
+                                        <a href="/pro/reports/export/daybook" className={btnOutlineCls}>
+                                            Export CSV
+                                        </a>
                                         <Link href="/pro/voucher" className={btnOutlineCls}>
                                             <Plus className="h-3.5 w-3.5" /> New Voucher
                                         </Link>
@@ -523,9 +549,12 @@ export default function ProWorkspace(props: Record<string, any>) {
                                 onSearchChange={setTrialSearch}
                                 searchPlaceholder="Search ledger code or name..."
                                 actions={
-                                    <ErpBadge tone={trialBalance.is_balanced ? 'emerald' : 'rose'}>
-                                        {trialBalance.is_balanced ? 'Balanced' : 'Unbalanced'}
-                                    </ErpBadge>
+                                    <div className="flex items-center gap-2">
+                                        <a href="/pro/reports/export/trial" className={btnOutlineCls}>Export CSV</a>
+                                        <ErpBadge tone={trialBalance.is_balanced ? 'emerald' : 'rose'}>
+                                            {trialBalance.is_balanced ? 'Balanced' : 'Unbalanced'}
+                                        </ErpBadge>
+                                    </div>
                                 }
                             />
                             <div className={cardCls}>

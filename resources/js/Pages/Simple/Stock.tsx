@@ -3,6 +3,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, PlusCircle } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
 import { getLabels } from '../../i18n/labels';
+import { resolveCategoryMeta } from '../../lib/businessCategories';
 import { fmtINR } from '../../lib/format';
 
 export default function Stock({
@@ -23,13 +24,15 @@ export default function Stock({
     };
     godowns: Array<{ id: number; code: string; name: string }>;
 }) {
-    const { auth } = usePage().props as unknown as SharedProps;
+    const { auth, tenant } = usePage().props as unknown as SharedProps;
     const t = getLabels(auth?.user?.locale);
+    const categoryMeta = resolveCategoryMeta(tenant?.company?.business_category, tenant?.categories);
 
     const [mode, setMode] = useState<'NEW_ITEM' | 'ADD_STOCK'>('NEW_ITEM');
     const [form, setForm] = useState({
         item_id: String(stockSummary.items[0]?.item_id ?? ''),
         name: '',
+        category: '',
         selling_price: '',
         cost_price: '',
         gst_rate_pct: '18',
@@ -49,6 +52,7 @@ export default function Stock({
             action_mode: mode,
             item_id: mode === 'ADD_STOCK' ? Number(form.item_id) : null,
             name: form.name,
+            category: mode === 'NEW_ITEM' && form.category ? form.category : null,
             selling_price: form.selling_price,
             cost_price: form.cost_price || null,
             gst_rate_pct: Number(form.gst_rate_pct),
@@ -105,6 +109,20 @@ export default function Stock({
                                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
                                 />
+                                <div>
+                                    <input
+                                        list="simple-item-categories"
+                                        placeholder={`Item Category (e.g. ${categoryMeta.item_categories[0] ?? 'General'})`}
+                                        value={form.category}
+                                        onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+                                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                                    />
+                                    <datalist id="simple-item-categories">
+                                        {categoryMeta.item_categories.map((cat) => (
+                                            <option key={cat} value={cat} />
+                                        ))}
+                                    </datalist>
+                                </div>
                                 <div className="grid grid-cols-2 gap-2">
                                     <input
                                         type="number"
@@ -126,16 +144,39 @@ export default function Stock({
                                 </div>
                             </>
                         ) : (
+                            <>
+                                <select
+                                    required
+                                    value={form.item_id}
+                                    onChange={(e) => setForm((p) => ({ ...p, item_id: e.target.value }))}
+                                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                                >
+                                    {stockSummary.items.length === 0 && <option value="">Add an item first</option>}
+                                    {stockSummary.items.map((it) => (
+                                        <option key={it.item_id} value={it.item_id}>
+                                            {it.name} (In stock: {Number(it.qty_on_hand)})
+                                        </option>
+                                    ))}
+                                </select>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="Unit Cost Price ₹ (Optional)"
+                                    value={form.cost_price}
+                                    onChange={(e) => setForm((p) => ({ ...p, cost_price: e.target.value }))}
+                                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                                />
+                            </>
+                        )}
+
+                        {godowns.length > 0 && (
                             <select
-                                required
-                                value={form.item_id}
-                                onChange={(e) => setForm((p) => ({ ...p, item_id: e.target.value }))}
+                                value={form.godown_id}
+                                onChange={(e) => setForm((p) => ({ ...p, godown_id: e.target.value }))}
                                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
                             >
-                                {stockSummary.items.map((it) => (
-                                    <option key={it.item_id} value={it.item_id}>
-                                        {it.name} (In stock: {Number(it.qty_on_hand)})
-                                    </option>
+                                {godowns.map((g) => (
+                                    <option key={g.id} value={g.id}>Godown: {g.name}</option>
                                 ))}
                             </select>
                         )}
@@ -151,20 +192,23 @@ export default function Stock({
                                 onChange={(e) => setForm((p) => ({ ...p, qty: e.target.value }))}
                                 className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
                             />
-                            <input
-                                type="number"
-                                min="0"
-                                max="40"
-                                placeholder="GST %"
-                                value={form.gst_rate_pct}
-                                onChange={(e) => setForm((p) => ({ ...p, gst_rate_pct: e.target.value }))}
-                                className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
-                            />
+                            {mode === 'NEW_ITEM' && (
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="40"
+                                    placeholder="GST %"
+                                    value={form.gst_rate_pct}
+                                    onChange={(e) => setForm((p) => ({ ...p, gst_rate_pct: e.target.value }))}
+                                    className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                                />
+                            )}
                         </div>
 
                         <button
                             type="submit"
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-bold text-white hover:bg-violet-700 cursor-pointer"
+                            disabled={mode === 'ADD_STOCK' && !form.item_id}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-40 cursor-pointer"
                         >
                             <PlusCircle className="h-4 w-4" />
                             <span>{mode === 'NEW_ITEM' ? 'Add Item & Opening Stock' : 'Add Quantity to Stock'}</span>
@@ -173,6 +217,9 @@ export default function Stock({
 
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-2">
                         <h2 className="mb-3 text-base font-bold text-slate-900">Your Stock Items</h2>
+                        {stockSummary.items.length === 0 && (
+                            <p className="py-8 text-center text-sm text-slate-500">No stock items added yet — add your first item on the left.</p>
+                        )}
                         <div className="grid gap-3 sm:grid-cols-2">
                             {stockSummary.items.map((it) => {
                                 const qty = Number(it.qty_on_hand);

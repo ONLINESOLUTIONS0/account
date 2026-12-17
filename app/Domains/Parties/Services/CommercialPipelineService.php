@@ -146,114 +146,29 @@ final class CommercialPipelineService
                 : Money::normalizeFxRate($exchangeRate ?? throw new AccountingValidationException("exchange_rate is required for foreign currency {$docCurrency}."));
 
             $posState = trim($placeOfSupplyState ?? $party->place_of_supply_state);
-            $isInterState = ($type === 'EXPORT_INVOICE') || ($branch->state_code !== $posState);
-            $zeroTaxDoc = in_array($type, ['EXPORT_INVOICE', 'BILL_OF_SUPPLY'], true);
-
-            $defaultAccountCode = $flow === 'SALES' ? '4001' : '5001';
-            $defaultAccountId = (int) Account::query()
-                ->where('company_id', $companyId)
-                ->where('code', $defaultAccountCode)
-                ->value('id');
-
-            $computedLines = [];
-            $subtotal = $discountSum = $taxableSum = $cgstSum = $sgstSum = $igstSum = $cessSum = 0;
-
-            foreach ($lines as $idx => $line) {
-                $qtyStr = bcadd((string) $line['quantity'], '0', 6);
-                if (bccomp($qtyStr, '0', 6) <= 0) {
-                    throw new AccountingValidationException('Line quantity must be > 0.');
-                }
-                $unitPrice = (int) $line['unit_price_minor'];
-                $gross = $this->roundHalfUpInt(bcmul($qtyStr, (string) $unitPrice, 6));
-
-                $discBps = (int) ($line['discount_bps'] ?? 0);
-                $disc = isset($line['discount_minor']) && $line['discount_minor'] !== null
-                    ? (int) $line['discount_minor']
-                    : $this->roundHalfUpInt(bcdiv(bcmul((string) $gross, (string) $discBps, 6), '10000', 6));
-
-                $netAmount = max(0, $gross - $disc);
-                $gstBps = $zeroTaxDoc ? 0 : (int) ($line['gst_rate_bps'] ?? 0);
-
-                if ($isTaxInclusive && $gstBps > 0) {
-                    $taxable = $this->roundHalfUpInt(bcdiv(bcmul((string) $netAmount, '10000', 6), (string) (10000 + $gstBps), 6));
-                    $gstTotal = $netAmount - $taxable;
-                } else {
-                    $taxable = $netAmount;
-                    $gstTotal = $gstBps > 0
-                        ? $this->roundHalfUpInt(bcdiv(bcmul((string) $taxable, (string) $gstBps, 6), '10000', 6))
-                        : 0;
-                }
-
-                if ($isInterState) {
-                    $cgst = 0;
-                    $sgst = 0;
-                    $igst = $gstTotal;
-                } else {
-                    $cgst = intdiv($gstTotal, 2);
-                    $sgst = $gstTotal - $cgst;
-                    $igst = 0;
-                }
-                $cess = (int) ($line['cess_minor'] ?? 0);
-                $lineTotal = $taxable + $cgst + $sgst + $igst + $cess;
-
-                $accountId = (int) ($line['account_id'] ?? $defaultAccountId);
-                Account::query()->where('company_id', $companyId)->findOrFail($accountId);
-
-                $computedLines[] = [
-                    'line_no' => $idx + 1,
-                    'source_line_id' => $line['source_line_id'] ?? null,
-                    'account_id' => $accountId,
-                    'cost_centre_id' => $line['cost_centre_id'] ?? null,
-                    'item_id' => $line['item_id'] ?? null,
-                    'godown_id' => $line['godown_id'] ?? null,
-                    'unit_id' => $line['unit_id'] ?? null,
-                    'item_code' => $line['item_code'] ?? null,
-                    'description' => trim($line['description']),
-                    'hsn_sac' => $line['hsn_sac'] ?? null,
-                    'unit_name' => $line['unit_name'] ?? 'NOS',
-                    'quantity' => $qtyStr,
-                    'unit_price_minor' => $unitPrice,
-                    'discount_bps' => $discBps,
-                    'discount_minor' => $disc,
-                    'taxable_minor' => $taxable,
-                    'gst_rate_bps' => $gstBps,
-                    'cgst_minor' => $cgst,
-                    'sgst_minor' => $sgst,
-                    'igst_minor' => $igst,
-                    'cess_minor' => $cess,
-                    'line_total_minor' => $lineTotal,
-                ];
-
-                $subtotal += $gross;
-                $discountSum += $disc;
-                $taxableSum += $taxable;
-                $cgstSum += $cgst;
-                $sgstSum += $sgst;
-                $igstSum += $igst;
-                $cessSum += $cess;
-            }
-
-            $partyPortionBeforeRound = ($isReverseCharge && $type === 'PURCHASE_BILL')
-                ? $taxableSum
-                : ($taxableSum + $cgstSum + $sgstSum + $igstSum + $cessSum);
-
-            $docScale = $docCurrency === $company->base_currency
-                ? $company->currency_scale
-                : (int) (CurrencyDefinition::query()->where('company_id', $companyId)->where('code', $docCurrency)->value('scale') ?? 100);
-
-            $roundOff = 0;
-            $grandTotal = $partyPortionBeforeRound;
-            if ($autoRoundOff && $docScale > 1 && $docCurrency === $company->base_currency) {
-                $scale = $docScale;
-                $rem = $partyPortionBeforeRound % $scale;
-                if ($rem !== 0) {
-                    $rounded = $rem >= ($scale / 2)
-                        ? $partyPortionBeforeRound + ($scale - $rem)
-                        : $partyPortionBeforeRound - $rem;
-                    $roundOff = $rounded - $partyPortionBeforeRound;
-                    $grandTotal = $rounded;
-                }
-            }
+            $computed = $this->computeDocumentLinesAndTotals(
+                companyId: $companyId,
+                company: $company,
+                branch: $branch,
+                type: $type,
+                flow: $flow,
+                docCurrency: $docCurrency,
+                posState: $posState,
+                isReverseCharge: $isReverseCharge,
+                isTaxInclusive: $isTaxInclusive,
+                autoRoundOff: $autoRoundOff,
+                lines: $lines,
+            );
+            $computedLines = $computed['lines'];
+            $subtotal = $computed['subtotal_minor'];
+            $discountSum = $computed['discount_minor'];
+            $taxableSum = $computed['taxable_minor'];
+            $cgstSum = $computed['cgst_minor'];
+            $sgstSum = $computed['sgst_minor'];
+            $igstSum = $computed['igst_minor'];
+            $cessSum = $computed['cess_minor'];
+            $roundOff = $computed['round_off_minor'];
+            $grandTotal = $computed['grand_total_minor'];
 
             $resolvedDue = $dueDate;
             if ($resolvedDue === null && $party->credit_days > 0) {
@@ -313,6 +228,253 @@ final class CommercialPipelineService
 
             return $doc->fresh(['lines', 'party']);
         });
+    }
+
+    /**
+     * Edit an unposted commercial document (DRAFT, OPEN, or PENDING_APPROVAL).
+     */
+    public function updateDraftDocument(
+        int $companyId,
+        int $documentId,
+        string $docDate,
+        array $lines,
+        ?string $notes = null,
+        string $actor = 'system',
+    ): CommercialDocument {
+        if ($lines === []) {
+            throw new AccountingValidationException('Commercial document requires at least 1 line.');
+        }
+
+        return DB::transaction(function () use ($companyId, $documentId, $docDate, $lines, $notes, $actor): CommercialDocument {
+            $doc = CommercialDocument::query()
+                ->where('company_id', $companyId)
+                ->with('lines')
+                ->lockForUpdate()
+                ->findOrFail($documentId);
+
+            if (! in_array($doc->status, ['DRAFT', 'OPEN', 'PENDING_APPROVAL'], true)) {
+                throw new AccountingValidationException("Only DRAFT/OPEN/PENDING_APPROVAL documents can be edited (current: {$doc->status}).");
+            }
+            if ($doc->voucher_id !== null) {
+                throw new AccountingValidationException('Posted document cannot be edited directly; issue a Credit/Debit Note or reverse the voucher.');
+            }
+
+            $company = Company::query()->findOrFail($companyId);
+            $branch = Branch::query()->where('company_id', $companyId)->findOrFail($doc->branch_id);
+            $before = $doc->toArray();
+
+            $computed = $this->computeDocumentLinesAndTotals(
+                companyId: $companyId,
+                company: $company,
+                branch: $branch,
+                type: $doc->doc_type,
+                flow: $doc->flow_direction,
+                docCurrency: $doc->currency,
+                posState: (string) $doc->place_of_supply_state,
+                isReverseCharge: (bool) $doc->is_reverse_charge,
+                isTaxInclusive: (bool) $doc->is_tax_inclusive,
+                autoRoundOff: true,
+                lines: $lines,
+            );
+
+            $doc->doc_date = $docDate;
+            $doc->subtotal_minor = $computed['subtotal_minor'];
+            $doc->discount_minor = $computed['discount_minor'];
+            $doc->taxable_minor = $computed['taxable_minor'];
+            $doc->cgst_minor = $computed['cgst_minor'];
+            $doc->sgst_minor = $computed['sgst_minor'];
+            $doc->igst_minor = $computed['igst_minor'];
+            $doc->cess_minor = $computed['cess_minor'];
+            $doc->round_off_minor = $computed['round_off_minor'];
+            $doc->grand_total_minor = $computed['grand_total_minor'];
+            if ($notes !== null) {
+                $doc->notes = $notes;
+            }
+            $doc->save();
+
+            CommercialDocumentLine::query()->where('document_id', $doc->id)->delete();
+            foreach ($computed['lines'] as $lineRow) {
+                CommercialDocumentLine::query()->create(['document_id' => $doc->id, ...$lineRow]);
+            }
+
+            $fresh = $doc->fresh(['lines', 'party']);
+            $this->auditLog->append($companyId, 'COMMERCIAL_DOC', $doc->id, 'UPDATE_DRAFT', $actor, before: $before, after: $fresh->toArray());
+
+            return $fresh;
+        });
+    }
+
+    /**
+     * Cancel an unposted commercial document cleanly (immutable GL records stay intact).
+     */
+    public function cancelDocument(
+        int $companyId,
+        int $documentId,
+        string $reason = 'Cancelled',
+        string $actor = 'system',
+    ): CommercialDocument {
+        return DB::transaction(function () use ($companyId, $documentId, $reason, $actor): CommercialDocument {
+            $doc = CommercialDocument::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($documentId);
+
+            if (in_array($doc->status, ['POSTED', 'PARTIALLY_PAID', 'PAID'], true) || $doc->voucher_id !== null) {
+                throw new AccountingValidationException("Posted document {$doc->doc_no} cannot be cancelled; reverse its GL voucher or issue a Credit/Debit Note.");
+            }
+            if (in_array($doc->status, ['CANCELLED', 'CONVERTED'], true)) {
+                throw new AccountingValidationException("Document {$doc->doc_no} is already {$doc->status}.");
+            }
+
+            $before = $doc->toArray();
+            $doc->status = 'CANCELLED';
+            $doc->notes = trim(($doc->notes ? $doc->notes.' | ' : '').'Cancelled: '.$reason);
+            $doc->save();
+
+            $this->auditLog->append($companyId, 'COMMERCIAL_DOC', $doc->id, 'CANCEL', $actor, before: $before, after: $doc->toArray());
+
+            return $doc->fresh(['lines', 'party']);
+        });
+    }
+
+    /**
+     * Shared tax, discount, and Indian GST computation for both document creation and draft updates.
+     *
+     * @return array<string, mixed>
+     */
+    private function computeDocumentLinesAndTotals(
+        int $companyId,
+        Company $company,
+        Branch $branch,
+        string $type,
+        string $flow,
+        string $docCurrency,
+        string $posState,
+        bool $isReverseCharge,
+        bool $isTaxInclusive,
+        bool $autoRoundOff,
+        array $lines,
+    ): array {
+        $isInterState = ($type === 'EXPORT_INVOICE') || ($branch->state_code !== $posState);
+        $zeroTaxDoc = in_array($type, ['EXPORT_INVOICE', 'BILL_OF_SUPPLY'], true);
+        $defaultAccountCode = $flow === 'SALES' ? '4001' : '5001';
+        $defaultAccountId = (int) Account::query()
+            ->where('company_id', $companyId)
+            ->where('code', $defaultAccountCode)
+            ->value('id');
+
+        $computedLines = [];
+        $subtotal = $discountSum = $taxableSum = $cgstSum = $sgstSum = $igstSum = $cessSum = 0;
+
+        foreach ($lines as $idx => $line) {
+            $qtyStr = bcadd((string) $line['quantity'], '0', 6);
+            if (bccomp($qtyStr, '0', 6) <= 0) {
+                throw new AccountingValidationException('Line quantity must be > 0.');
+            }
+            $unitPrice = (int) $line['unit_price_minor'];
+            $gross = $this->roundHalfUpInt(bcmul($qtyStr, (string) $unitPrice, 6));
+
+            $discBps = (int) ($line['discount_bps'] ?? 0);
+            $disc = isset($line['discount_minor']) && $line['discount_minor'] !== null
+                ? (int) $line['discount_minor']
+                : $this->roundHalfUpInt(bcdiv(bcmul((string) $gross, (string) $discBps, 6), '10000', 6));
+
+            $netAmount = max(0, $gross - $disc);
+            $gstBps = $zeroTaxDoc ? 0 : (int) ($line['gst_rate_bps'] ?? 0);
+
+            if ($isTaxInclusive && $gstBps > 0) {
+                $taxable = $this->roundHalfUpInt(bcdiv(bcmul((string) $netAmount, '10000', 6), (string) (10000 + $gstBps), 6));
+                $gstTotal = $netAmount - $taxable;
+            } else {
+                $taxable = $netAmount;
+                $gstTotal = $gstBps > 0
+                    ? $this->roundHalfUpInt(bcdiv(bcmul((string) $taxable, (string) $gstBps, 6), '10000', 6))
+                    : 0;
+            }
+
+            if ($isInterState) {
+                $cgst = 0;
+                $sgst = 0;
+                $igst = $gstTotal;
+            } else {
+                $cgst = intdiv($gstTotal, 2);
+                $sgst = $gstTotal - $cgst;
+                $igst = 0;
+            }
+            $cess = (int) ($line['cess_minor'] ?? 0);
+            $lineTotal = $taxable + $cgst + $sgst + $igst + $cess;
+
+            $accountId = (int) ($line['account_id'] ?? $defaultAccountId);
+            Account::query()->where('company_id', $companyId)->findOrFail($accountId);
+
+            $computedLines[] = [
+                'line_no' => $idx + 1,
+                'source_line_id' => $line['source_line_id'] ?? null,
+                'account_id' => $accountId,
+                'cost_centre_id' => $line['cost_centre_id'] ?? null,
+                'item_id' => $line['item_id'] ?? null,
+                'godown_id' => $line['godown_id'] ?? null,
+                'unit_id' => $line['unit_id'] ?? null,
+                'item_code' => $line['item_code'] ?? null,
+                'description' => trim($line['description']),
+                'hsn_sac' => $line['hsn_sac'] ?? null,
+                'unit_name' => $line['unit_name'] ?? 'NOS',
+                'quantity' => $qtyStr,
+                'unit_price_minor' => $unitPrice,
+                'discount_bps' => $discBps,
+                'discount_minor' => $disc,
+                'taxable_minor' => $taxable,
+                'gst_rate_bps' => $gstBps,
+                'cgst_minor' => $cgst,
+                'sgst_minor' => $sgst,
+                'igst_minor' => $igst,
+                'cess_minor' => $cess,
+                'line_total_minor' => $lineTotal,
+            ];
+
+            $subtotal += $gross;
+            $discountSum += $disc;
+            $taxableSum += $taxable;
+            $cgstSum += $cgst;
+            $sgstSum += $sgst;
+            $igstSum += $igst;
+            $cessSum += $cess;
+        }
+
+        $partyPortionBeforeRound = ($isReverseCharge && $type === 'PURCHASE_BILL')
+            ? $taxableSum
+            : ($taxableSum + $cgstSum + $sgstSum + $igstSum + $cessSum);
+
+        $docScale = $docCurrency === $company->base_currency
+            ? $company->currency_scale
+            : (int) (CurrencyDefinition::query()->where('company_id', $companyId)->where('code', $docCurrency)->value('scale') ?? 100);
+
+        $roundOff = 0;
+        $grandTotal = $partyPortionBeforeRound;
+        if ($autoRoundOff && $docScale > 1 && $docCurrency === $company->base_currency) {
+            $scale = $docScale;
+            $rem = $partyPortionBeforeRound % $scale;
+            if ($rem !== 0) {
+                $rounded = $rem >= ($scale / 2)
+                    ? $partyPortionBeforeRound + ($scale - $rem)
+                    : $partyPortionBeforeRound - $rem;
+                $roundOff = $rounded - $partyPortionBeforeRound;
+                $grandTotal = $rounded;
+            }
+        }
+
+        return [
+            'lines' => $computedLines,
+            'subtotal_minor' => $subtotal,
+            'discount_minor' => $discountSum,
+            'taxable_minor' => $taxableSum,
+            'cgst_minor' => $cgstSum,
+            'sgst_minor' => $sgstSum,
+            'igst_minor' => $igstSum,
+            'cess_minor' => $cessSum,
+            'round_off_minor' => $roundOff,
+            'grand_total_minor' => $grandTotal,
+        ];
     }
 
     /**

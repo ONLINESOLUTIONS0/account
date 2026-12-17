@@ -14,6 +14,7 @@ use App\Domains\Accounting\Models\Voucher;
 use App\Domains\Accounting\Services\FinancialReportService;
 use App\Domains\Assets\Models\FixedAssetCategory;
 use App\Domains\Assets\Services\DepreciationService;
+use App\Domains\Banking\Models\BankAccount;
 use App\Domains\Banking\Models\BankStatementLine;
 use App\Domains\Banking\Models\BankStatementMapper;
 use App\Domains\Banking\Models\ChequeBook;
@@ -132,11 +133,9 @@ final class ProWorkspaceController extends Controller
             'branches' => $company->branches,
         ];
 
-        // Core lightweight lookups needed across keyboard palette / forms
-        if (in_array($activeSection, ['overview', 'voucher', 'coa', 'documents', 'parties', 'banking', 'assets', 'payroll', 'consolidation', 'enterprise', 'recurring', 'budgets', 'manufacturing'], true)) {
-            $props['accounts'] = Account::query()->where('company_id', $company->id)->with('group')->orderBy('code')->get();
-            $props['groups'] = AccountGroup::query()->where('company_id', $company->id)->orderBy('display_order')->get();
-        }
+        // Core lightweight lookups needed across keyboard palette / forms (loaded on all Pro sections so Alt+C / F4–F9 never go stale)
+        $props['accounts'] = Account::query()->where('company_id', $company->id)->with('group')->orderBy('code')->get();
+        $props['groups'] = AccountGroup::query()->where('company_id', $company->id)->orderBy('display_order')->get();
 
         if (in_array($activeSection, ['overview', 'voucher', 'banking', 'budgets', 'enterprise'], true)) {
             $props['costCentres'] = CostCentre::query()->where('company_id', $company->id)->where('is_active', true)->orderBy('name')->get();
@@ -178,7 +177,7 @@ final class ProWorkspaceController extends Controller
                 $props['reorderAlerts'] = $inventory->getReorderAlerts($company->id);
                 $props['expiryAlerts'] = $inventory->getBatchExpiryAlerts($company->id);
             }
-        } elseif (in_array($activeSection, ['distribution', 'consolidation'], true)) {
+        } elseif (in_array($activeSection, ['distribution', 'consolidation', 'documents'], true)) {
             $props['godowns'] = Godown::query()->where('company_id', $company->id)->orderBy('code')->get();
             $props['items'] = Item::query()->where('company_id', $company->id)->with('baseUnit')->orderBy('sku')->get();
         }
@@ -376,6 +375,19 @@ final class ProWorkspaceController extends Controller
             $props['auditVerification'] = $audit->verifyChain($company->id);
         }
 
+        if ($activeSection === 'overview') {
+            $props['pendingPoCount'] = CommercialDocument::query()
+                ->where('company_id', $company->id)
+                ->where('doc_type', 'PURCHASE_ORDER')
+                ->whereIn('status', ['OPEN', 'PARTIALLY_CONVERTED'])
+                ->count();
+            $props['todayPosCount'] = PosInvoice::query()
+                ->where('company_id', $company->id)
+                ->where('bill_date', date('Y-m-d'))
+                ->where('status', 'COMPLETED')
+                ->count();
+        }
+
         if ($activeSection === 'audit' || $activeSection === 'enterprise') {
             $props['auditLogs'] = AuditLog::query()->where('company_id', $company->id)->orderByDesc('id')->limit(25)->get();
             $props['auditDiffs'] = $rbac->getAuditLogDiffs($company->id, 25);
@@ -413,11 +425,27 @@ final class ProWorkspaceController extends Controller
         $fy = $resolved['fy'];
         abort_unless($company && $branch && $fy, 403);
 
+        $businessCategory = $company->resolvedBusinessCategory();
+        $posSettings = $company->resolvedPosSettings();
+        $showShiftTotals = (bool) ($posSettings['show_shift_totals_on_pos'] ?? false);
+
         $posSession = PosSession::query()
             ->where('company_id', $company->id)
             ->where('status', 'OPEN')
             ->latest('id')
             ->first();
+
+        // Hide opening float / cash / UPI / card / expected drawer cash from salesperson screen by default
+        $posSessionPayload = $posSession ? ($showShiftTotals ? $posSession : [
+            'id' => $posSession->id,
+            'company_id' => $posSession->company_id,
+            'branch_id' => $posSession->branch_id,
+            'godown_id' => $posSession->godown_id,
+            'counter_code' => $posSession->counter_code,
+            'cashier_name' => $posSession->cashier_name,
+            'status' => $posSession->status,
+            'opened_at' => $posSession->opened_at,
+        ]) : null;
 
         $stockMap = collect($inventory->getStockSummary($company->id)['items'] ?? [])
             ->keyBy('item_id');
@@ -434,24 +462,90 @@ final class ProWorkspaceController extends Controller
                     'id' => $item->id,
                     'sku' => $item->sku,
                     'barcode' => $item->barcode,
+                    'hsn_sac' => $item->hsn_sac,
                     'name' => $item->name,
+                    'category' => $item->category,
                     'unit' => $item->baseUnit?->code ?? 'PCS',
                     'gst_rate_bps' => $item->gst_rate_bps,
                     'selling_price_minor' => $item->selling_price_minor,
+                    'allow_negative_stock' => (bool) $item->allow_negative_stock,
+                    'track_batches' => (bool) $item->track_batches,
+                    'track_expiry' => (bool) $item->track_expiry,
+                    'track_serials' => (bool) $item->track_serials,
+                    'attributes' => $item->attributes_json ?? [],
                     'stock_qty' => $summary['qty_on_hand'] ?? '0',
                 ];
             })
+            ->values();
+
+        $catalogById = $catalog->keyBy('id');
+
+        $pendingPurchaseOrders = CommercialDocument::query()
+            ->where('company_id', $company->id)
+            ->where(fn ($q) => $q->where('branch_id', $branch->id)->orWhereNull('branch_id'))
+            ->where('doc_type', 'PURCHASE_ORDER')
+            ->whereIn('status', ['OPEN', 'PARTIALLY_CONVERTED'])
+            ->with(['party:id,name', 'lines' => fn ($q) => $q->orderBy('line_no')])
+            ->orderByDesc('doc_date')
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get()
+            ->map(function (CommercialDocument $po) use ($catalogById): array {
+                $lines = $po->lines->map(function ($l) use ($catalogById): array {
+                    $ordered = (float) $l->quantity;
+                    $received = (float) ($l->converted_quantity ?? 0);
+                    $remaining = max(0, round($ordered - $received, 4));
+                    $catItem = $l->item_id ? $catalogById->get((int) $l->item_id) : null;
+
+                    return [
+                        'id' => $l->id,
+                        'line_no' => $l->line_no,
+                        'item_id' => $l->item_id,
+                        'item_code' => $l->item_code,
+                        'description' => $l->description,
+                        'unit_name' => $l->unit_name ?: ($catItem['unit'] ?? 'PCS'),
+                        'ordered_qty' => $ordered,
+                        'received_qty' => $received,
+                        'remaining_qty' => $remaining,
+                        'track_batches' => (bool) ($catItem['track_batches'] ?? false),
+                        'track_expiry' => (bool) ($catItem['track_expiry'] ?? false),
+                        'track_serials' => (bool) ($catItem['track_serials'] ?? false),
+                    ];
+                })->filter(fn (array $l): bool => $l['remaining_qty'] > 0)->values();
+
+                return [
+                    'id' => $po->id,
+                    'doc_no' => $po->doc_no,
+                    'doc_date' => $po->doc_date?->format('Y-m-d') ?? (string) $po->doc_date,
+                    'status' => $po->status,
+                    'party_id' => $po->party_id,
+                    'party_name' => $po->party?->name ?? 'Supplier',
+                    'notes' => $po->notes,
+                    'lines' => $lines,
+                ];
+            })
+            ->filter(fn (array $po): bool => count($po['lines']) > 0)
             ->values();
 
         return Inertia::render('Pos/OfflinePos', [
             'company' => $company,
             'activeBranch' => $branch,
             'activeFy' => $fy,
-            'posSession' => $posSession,
-            'posInvoices' => PosInvoice::query()->where('company_id', $company->id)->latest('id')->limit(20)->get(),
+            'businessCategory' => $businessCategory,
+            'businessCategories' => \App\Domains\Organization\Support\BusinessCategories::catalog(),
+            'posSettings' => $posSettings,
+            'posSession' => $posSessionPayload,
+            'lastClosedSession' => $showShiftTotals
+                ? PosSession::query()->where('company_id', $company->id)->where('status', 'CLOSED')->latest('closed_at')->first()
+                : null,
+            'posInvoices' => PosInvoice::query()->where('company_id', $company->id)->latest('id')->limit(25)->get(),
+            'pendingPurchaseOrders' => $pendingPurchaseOrders,
+            'vendors' => Party::query()->where('company_id', $company->id)->whereIn('party_type', ['VENDOR', 'BOTH'])->orderBy('name')->get(['id', 'name', 'phone']),
             'godowns' => Godown::query()->where('company_id', $company->id)->orderByDesc('is_default')->get(['id', 'code', 'name']),
+            'priceLists' => PriceList::query()->where('company_id', $company->id)->where('is_active', true)->with('items')->orderBy('code')->get(),
+            'bankAccounts' => BankAccount::query()->where('company_id', $company->id)->whereNotNull('upi_vpa')->orderBy('id')->get(['id', 'bank_name', 'upi_vpa', 'upi_merchant_name', 'upi_merchant_code']),
             'catalog' => $catalog,
-            'parties' => Party::query()->where('company_id', $company->id)->whereIn('party_type', ['CUSTOMER', 'BOTH'])->orderBy('name')->get(['id', 'name', 'phone']),
+            'parties' => Party::query()->where('company_id', $company->id)->whereIn('party_type', ['CUSTOMER', 'BOTH'])->orderBy('name')->get(['id', 'name', 'phone', 'gstin']),
             'defaultDate' => date('Y-m-d'),
         ]);
     }

@@ -111,6 +111,7 @@ export default function MoneyOut({
                                     onChange={(e) => setForm((p) => ({ ...p, party_id: e.target.value }))}
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
                                 >
+                                    {vendors.length === 0 && <option value="">Add a vendor in Pro Desk first</option>}
                                     {vendors.map((v) => (
                                         <option key={v.id} value={v.id}>
                                             {v.name}
@@ -169,7 +170,12 @@ export default function MoneyOut({
 
                         <button
                             type="submit"
-                            className="w-full rounded-xl bg-amber-600 py-3 text-sm font-bold text-white hover:bg-amber-700 cursor-pointer"
+                            disabled={
+                                cashBankAccounts.length === 0 ||
+                                (outType === 'SUPPLIER' && (!form.party_id || vendors.length === 0)) ||
+                                (outType === 'EXPENSE' && (!form.expense_account_id || expenseAccounts.length === 0))
+                            }
+                            className="w-full rounded-xl bg-amber-600 py-3 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-40 cursor-pointer"
                         >
                             Save Payment / Expense
                         </button>

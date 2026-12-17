@@ -55,6 +55,12 @@ final class InventoryService
             throw new AccountingValidationException('Unit conversion factor must be > 0.');
         }
 
+        Unit::query()->where('company_id', $companyId)->findOrFail($fromUnitId);
+        Unit::query()->where('company_id', $companyId)->findOrFail($toUnitId);
+        if ($itemId !== null) {
+            Item::query()->where('company_id', $companyId)->findOrFail($itemId);
+        }
+
         return UnitConversion::query()->create([
             'company_id' => $companyId,
             'item_id' => $itemId,
@@ -169,12 +175,13 @@ final class InventoryService
         ?array $attributes = null,
         array $bundleComponents = [],
         string $actor = 'system',
+        ?string $category = null,
     ): Item {
         return DB::transaction(function () use (
             $companyId, $sku, $name, $baseUnitId, $itemType, $barcode, $hsnSac,
             $gstRateBps, $secondaryUnitId, $valuationMethod, $trackBatches, $trackExpiry,
             $trackSerials, $allowNegativeStock, $standardCostMinor, $sellingPriceMinor,
-            $mrpMinor, $reorderLevelQty, $attributes, $bundleComponents, $actor
+            $mrpMinor, $reorderLevelQty, $attributes, $bundleComponents, $actor, $category
         ): Item {
             Unit::query()->where('company_id', $companyId)->findOrFail($baseUnitId);
             $sysAcc = Account::query()
@@ -189,6 +196,7 @@ final class InventoryService
                 'sku' => strtoupper(trim($sku)),
                 'barcode' => $barcode ? trim($barcode) : null,
                 'name' => trim($name),
+                'category' => $category !== null && trim($category) !== '' ? trim($category) : null,
                 'hsn_sac' => $hsnSac,
                 'gst_rate_bps' => $gstRateBps,
                 'base_unit_id' => $baseUnitId,

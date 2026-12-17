@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
 import { ErpCollapsibleForm, ErpField } from './ErpUi';
@@ -72,6 +72,8 @@ export function ProAssetsPayrollPanel({
     });
     const [disposeTarget, setDisposeTarget] = useState<any | null>(null);
     const [disposeProceeds, setDisposeProceeds] = useState('0');
+    const [disposeDate, setDisposeDate] = useState(defaultDate);
+    const [disposeAccountId, setDisposeAccountId] = useState(String((cashOrVendorCreditors[0] ?? accounts[0])?.id ?? ''));
     const [transferTarget, setTransferTarget] = useState<any | null>(null);
     const [toBranchId, setToBranchId] = useState(String(branches[0]?.id ?? branchId));
     const [impairTarget, setImpairTarget] = useState<any | null>(null);
@@ -120,7 +122,12 @@ export function ProAssetsPayrollPanel({
         payment_date: defaultDate,
         challan_ref: 'CHLN-001',
     });
+    const [payRunForm, setPayRunForm] = useState({
+        bank_ledger_account_id: String(bankAccounts[0]?.account_id ?? cashOrVendorCreditors[0]?.id ?? ''),
+        payment_date: defaultDate,
+    });
     const [printPayslipHtml, setPrintPayslipHtml] = useState<string | null>(null);
+    const payslipIframeRef = useRef<HTMLIFrameElement>(null);
 
     if (mode === 'assets') {
         const summary = assetRegister?.summary ?? {};
@@ -413,9 +420,9 @@ export function ProAssetsPayrollPanel({
                                     {
                                         company_id: companyId,
                                         financial_year_id: fyId,
-                                        disposal_date: defaultDate,
+                                        disposal_date: disposeDate,
                                         proceeds: disposeProceeds,
-                                        proceeds_account_id: Number((cashOrVendorCreditors[0] ?? accounts[0])?.id),
+                                        proceeds_account_id: Number(disposeAccountId || (cashOrVendorCreditors[0] ?? accounts[0])?.id),
                                     },
                                     { preserveScroll: true, onSuccess: () => setDisposeTarget(null) }
                                 );
@@ -423,7 +430,17 @@ export function ProAssetsPayrollPanel({
                             className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3"
                         >
                             <h3 className="text-sm font-bold">Dispose Asset: {disposeTarget.asset_code}</h3>
-                            <input required placeholder="Sale Proceeds ₹" value={disposeProceeds} onChange={(e) => setDisposeProceeds(e.target.value)} className={inputCls} />
+                            <ErpField label="Disposal Date" required>
+                                <input type="date" required value={disposeDate} onChange={(e) => setDisposeDate(e.target.value)} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Sale Proceeds (₹)" required>
+                                <input type="number" step="0.01" required placeholder="Sale Proceeds ₹" value={disposeProceeds} onChange={(e) => setDisposeProceeds(e.target.value)} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Proceeds Account" required>
+                                <select value={disposeAccountId} onChange={(e) => setDisposeAccountId(e.target.value)} className={selectCls}>
+                                    {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                                </select>
+                            </ErpField>
                             <div className="flex justify-end gap-2">
                                 <button type="button" onClick={() => setDisposeTarget(null)} className="rounded bg-slate-100 px-3 py-1.5 text-xs cursor-pointer">Cancel</button>
                                 <button type="submit" className={btnRoseCls}>Confirm Disposal</button>
@@ -671,6 +688,16 @@ export function ProAssetsPayrollPanel({
                             </ErpField>
                             <button type="submit" className={btnIndigoCls}>Run Payroll JV</button>
                         </form>
+                        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2">
+                            <ErpField label="Disbursement Bank / Cash">
+                                <select value={payRunForm.bank_ledger_account_id} onChange={(e) => setPayRunForm((p) => ({ ...p, bank_ledger_account_id: e.target.value }))} className={selectCls}>
+                                    {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                                </select>
+                            </ErpField>
+                            <ErpField label="Disbursement Date">
+                                <input type="date" value={payRunForm.payment_date} onChange={(e) => setPayRunForm((p) => ({ ...p, payment_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                        </div>
                         <div className="divide-y divide-slate-100 text-xs">
                             {runs.map((r: any) => (
                                 <div key={r.id} className="flex items-center justify-between py-2">
@@ -684,8 +711,8 @@ export function ProAssetsPayrollPanel({
                                             onClick={() =>
                                                 router.post(`/payroll/runs/${r.id}/pay`, {
                                                     company_id: companyId,
-                                                    bank_ledger_account_id: Number(bankAccounts[0]?.account_id ?? cashOrVendorCreditors[0]?.id),
-                                                    payment_date: defaultDate,
+                                                    bank_ledger_account_id: Number(payRunForm.bank_ledger_account_id || bankAccounts[0]?.account_id || cashOrVendorCreditors[0]?.id),
+                                                    payment_date: payRunForm.payment_date,
                                                 }, { preserveScroll: true })
                                             }
                                             className={btnEmeraldCls}
@@ -763,14 +790,28 @@ export function ProAssetsPayrollPanel({
                         className={`${cardCls} space-y-2.5`}
                     >
                         <h2 className="text-sm font-bold text-slate-900">Remit Statutory Challan</h2>
-                        <select value={remitForm.statutory_type} onChange={(e) => setRemitForm((p) => ({ ...p, statutory_type: e.target.value }))} className={selectCls}>
-                            <option value="EPF">EPF / PF</option>
-                            <option value="ESIC">ESIC</option>
-                            <option value="PT">Prof. Tax</option>
-                            <option value="TDS_192">TDS Sec 192</option>
-                        </select>
-                        <input required placeholder="Challan Amount ₹" value={remitForm.amount} onChange={(e) => setRemitForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
-                        <input required placeholder="Challan Ref" value={remitForm.challan_ref} onChange={(e) => setRemitForm((p) => ({ ...p, challan_ref: e.target.value }))} className={inputCls} />
+                        <ErpField label="Statutory Type">
+                            <select value={remitForm.statutory_type} onChange={(e) => setRemitForm((p) => ({ ...p, statutory_type: e.target.value }))} className={selectCls}>
+                                <option value="EPF">EPF / PF</option>
+                                <option value="ESIC">ESIC</option>
+                                <option value="PT">Prof. Tax</option>
+                                <option value="TDS_192">TDS Sec 192</option>
+                            </select>
+                        </ErpField>
+                        <ErpField label="Bank / Cash Account">
+                            <select value={remitForm.bank_ledger_account_id} onChange={(e) => setRemitForm((p) => ({ ...p, bank_ledger_account_id: e.target.value }))} className={selectCls}>
+                                {(cashOrVendorCreditors.length ? cashOrVendorCreditors : accounts).map((a: any) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                            </select>
+                        </ErpField>
+                        <ErpField label="Payment Date">
+                            <input type="date" required value={remitForm.payment_date} onChange={(e) => setRemitForm((p) => ({ ...p, payment_date: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Challan Amount (₹)" required>
+                            <input type="number" step="0.01" required placeholder="Challan Amount ₹" value={remitForm.amount} onChange={(e) => setRemitForm((p) => ({ ...p, amount: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Challan Ref" required>
+                            <input required placeholder="Challan Ref" value={remitForm.challan_ref} onChange={(e) => setRemitForm((p) => ({ ...p, challan_ref: e.target.value }))} className={inputCls} />
+                        </ErpField>
                         <button type="submit" className={`${btnDarkCls} w-full`}>Post Remittance</button>
                     </form>
                 </div>
@@ -782,11 +823,11 @@ export function ProAssetsPayrollPanel({
                         <div className="flex items-center justify-between border-b pb-2">
                             <span className="text-sm font-bold">Payslip Print Preview</span>
                             <div className="flex gap-2">
-                                <button type="button" onClick={() => window.print()} className={btnDarkCls}>Print</button>
+                                <button type="button" onClick={() => payslipIframeRef.current?.contentWindow?.print()} className={btnDarkCls}>Print</button>
                                 <button type="button" onClick={() => setPrintPayslipHtml(null)} className="rounded bg-slate-100 px-3 py-1 text-xs cursor-pointer">Close</button>
                             </div>
                         </div>
-                        <iframe srcDoc={printPayslipHtml} className="h-80 w-full rounded border" title="Payslip Preview" />
+                        <iframe ref={payslipIframeRef} srcDoc={printPayslipHtml} className="h-80 w-full rounded border" title="Payslip Preview" />
                     </div>
                 </div>
             )}

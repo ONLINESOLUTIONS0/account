@@ -41,7 +41,10 @@ class HandleInertiaRequests extends Middleware
                     'base_currency' => $ctx['company']->base_currency,
                     'gst_scheme' => $ctx['company']->gst_scheme,
                     'tenancy_mode' => $ctx['company']->tenancy_mode ?? 'SHARED',
+                    'business_category' => $ctx['company']->resolvedBusinessCategory(),
+                    'pos_settings' => $ctx['company']->resolvedPosSettings(),
                 ],
+                'categories' => \App\Domains\Organization\Support\BusinessCategories::catalog(),
                 'activeBranch' => $ctx['branch'] ? [
                     'id' => $ctx['branch']->id,
                     'code' => $ctx['branch']->code,

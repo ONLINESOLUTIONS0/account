@@ -36,11 +36,14 @@ export function PnlPanel({
 
             {tab === 'pnl' && (
                 <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-base font-bold text-slate-900">Trading & Profit & Loss</h2>
-                        <span className="rounded-lg bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
-                            Net Profit: {fmtINR(profitAndLoss.net_profit_minor ?? 0)}
-                        </span>
+                        <div className="flex items-center gap-2">
+                            <a href="/pro/reports/export/pnl" className={btnOutlineCls}>Export CSV</a>
+                            <span className="rounded-lg bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                                Net Profit: {fmtINR(profitAndLoss.net_profit_minor ?? 0)}
+                            </span>
+                        </div>
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2 text-xs">
                         <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
@@ -96,15 +99,15 @@ export function PnlPanel({
                         <div className="grid gap-3 sm:grid-cols-3 text-xs">
                             <div className="rounded-xl border border-slate-200 p-4">
                                 <div className="text-slate-500">Current FY Net Profit</div>
-                                <div className="mt-1 text-lg font-extrabold text-emerald-700">{fmtINR(comparativePnl.current_net_profit_minor ?? profitAndLoss.net_profit_minor ?? 0)}</div>
+                                <div className="mt-1 text-lg font-extrabold text-emerald-700">{fmtINR(comparativePnl.period_b?.net_profit_minor ?? comparativePnl.current_net_profit_minor ?? profitAndLoss.net_profit_minor ?? 0)}</div>
                             </div>
                             <div className="rounded-xl border border-slate-200 p-4">
                                 <div className="text-slate-500">Comparison FY Net Profit</div>
-                                <div className="mt-1 text-lg font-extrabold text-slate-900">{fmtINR(comparativePnl.previous_net_profit_minor ?? 0)}</div>
+                                <div className="mt-1 text-lg font-extrabold text-slate-900">{fmtINR(comparativePnl.period_a?.net_profit_minor ?? comparativePnl.previous_net_profit_minor ?? 0)}</div>
                             </div>
                             <div className="rounded-xl border border-slate-200 p-4">
                                 <div className="text-slate-500">YoY Variance</div>
-                                <div className="mt-1 text-lg font-extrabold text-indigo-700">{fmtINR(comparativePnl.net_profit_variance_minor ?? 0)}</div>
+                                <div className="mt-1 text-lg font-extrabold text-indigo-700">{fmtINR(comparativePnl.net_profit_diff_minor ?? comparativePnl.net_profit_variance_minor ?? 0)}</div>
                             </div>
                         </div>
                     )}
@@ -118,7 +121,7 @@ export function PnlPanel({
                         <div className="flex justify-between"><span>Operating Activities</span><span className="font-mono font-bold">{fmtINR(cashFlow?.operating_cash_flow_minor ?? cashFlow?.net_operating_minor ?? 0)}</span></div>
                         <div className="flex justify-between"><span>Investing Activities</span><span className="font-mono font-bold">{fmtINR(cashFlow?.investing_cash_flow_minor ?? cashFlow?.net_investing_minor ?? 0)}</span></div>
                         <div className="flex justify-between"><span>Financing Activities</span><span className="font-mono font-bold">{fmtINR(cashFlow?.financing_cash_flow_minor ?? cashFlow?.net_financing_minor ?? 0)}</span></div>
-                        <div className="border-t pt-1.5 flex justify-between font-bold text-emerald-700"><span>Net Cash Change</span><span className="font-mono">{fmtINR(cashFlow?.net_change_in_cash_minor ?? 0)}</span></div>
+                        <div className="border-t pt-1.5 flex justify-between font-bold text-emerald-700"><span>Net Cash Change</span><span className="font-mono">{fmtINR(cashFlow?.net_cash_change_minor ?? cashFlow?.net_change_in_cash_minor ?? 0)}</span></div>
                     </div>
                     <div className={`${cardCls} space-y-2`}>
                         <h2 className="text-sm font-bold text-slate-900">Direct Cash Flow Summary</h2>
@@ -139,7 +142,7 @@ export function PnlPanel({
                         </div>
                         <div className="rounded-xl bg-rose-50 p-3">
                             <div className="text-slate-600">Application of Funds</div>
-                            <div className="mt-1 text-lg font-extrabold text-rose-800">{fmtINR(fundsFlow?.application_of_funds_minor ?? 0)}</div>
+                            <div className="mt-1 text-lg font-extrabold text-rose-800">{fmtINR(fundsFlow?.applications_of_funds_minor ?? fundsFlow?.application_of_funds_minor ?? 0)}</div>
                         </div>
                         <div className="rounded-xl bg-indigo-50 p-3">
                             <div className="text-slate-600">Net Working Capital Delta</div>
@@ -156,11 +159,14 @@ export function BalanceSheetPanel({ balanceSheet }: { balanceSheet: any }) {
     if (!balanceSheet) return null;
     return (
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-slate-900">Balance Sheet</h2>
-                <span className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-bold text-white">
-                    {balanceSheet.is_balanced ? 'Balanced' : 'Check Difference'} · {fmtINR(balanceSheet.total_assets_minor ?? 0)}
-                </span>
+                <div className="flex items-center gap-2">
+                    <a href="/pro/reports/export/bs" className={btnOutlineCls}>Export CSV</a>
+                    <span className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-bold text-white">
+                        {balanceSheet.is_balanced ? 'Balanced' : 'Check Difference'} · {fmtINR(balanceSheet.total_assets_minor ?? 0)}
+                    </span>
+                </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 text-xs">
                 <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
@@ -474,7 +480,7 @@ export function CoaPanel({
                         {(groupDrill.data?.accounts ?? groupDrill.data?.ledgers ?? []).map((row: any, i: number) => (
                             <div key={i} className="flex justify-between py-1 border-b border-slate-100">
                                 <span>{row.code} · {row.name}</span>
-                                <span className="font-mono font-bold">{fmtINR(row.closing_balance_minor ?? row.balance_minor ?? 0)}</span>
+                                <span className="font-mono font-bold">{fmtINR(row.closing_signed_minor ?? row.closing_balance_minor ?? row.balance_minor ?? 0)}</span>
                             </div>
                         ))}
                     </div>
@@ -640,16 +646,29 @@ export function BudgetsPanel({
                 <h2 className="mb-3 text-base font-bold text-slate-900">Budget vs Actual Variance ({budgetVariances.length})</h2>
                 <div className="space-y-3 text-xs">
                     {budgetVariances.length === 0 && <p className="py-4 text-center text-slate-500">No budgets configured for active FY yet.</p>}
-                    {budgetVariances.map((bv, idx) => (
-                        <div key={idx} className="rounded-xl border border-slate-200 p-3 space-y-1.5">
-                            <div className="flex justify-between font-bold text-slate-900">
-                                <span>{bv.budget?.code} · {bv.budget?.name} ({bv.budget?.period_type})</span>
-                                <span className="font-mono">
-                                    Budget: {fmtINR(bv.total_budget_minor ?? 0)} · Actual: {fmtINR(bv.total_actual_minor ?? 0)}
-                                </span>
+                    {budgetVariances.map((bv, idx) => {
+                        const bLines = bv.lines ?? [];
+                        const totalBudgetMinor = bv.total_budget_minor ?? bLines.reduce((acc: number, l: any) => acc + Number(l.budgeted_minor ?? 0), 0);
+                        const totalActualMinor = bv.total_actual_minor ?? bLines.reduce((acc: number, l: any) => acc + Number(l.actual_minor ?? 0), 0);
+                        return (
+                            <div key={idx} className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                                <div className="flex justify-between font-bold text-slate-900">
+                                    <span>{bv.budget?.code} · {bv.budget?.name} ({bv.budget?.period_type})</span>
+                                    <span className="font-mono">
+                                        Budget: {fmtINR(totalBudgetMinor)} · Actual: {fmtINR(totalActualMinor)}
+                                    </span>
+                                </div>
+                                {bLines.map((bl: any, li: number) => (
+                                    <div key={li} className="flex justify-between text-[11px] text-slate-600 pl-2 border-l-2 border-slate-200">
+                                        <span>{bl.account_code} · {bl.account_name}</span>
+                                        <span className="font-mono">
+                                            {fmtINR(bl.actual_minor)} / {fmtINR(bl.budgeted_minor)} ({bl.utilization_pct}%)
+                                        </span>
+                                    </div>
+                                ))}
                             </div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             </div>
         </div>

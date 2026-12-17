@@ -33,6 +33,7 @@ export default function PartyPortal({
     portalData: {
         party: { id: number; code: string; name: string; gstin?: string | null; phone?: string | null };
         outstanding_minor: number;
+        can_accept_quotes?: boolean;
         documents: PortalDocument[];
     } | null;
     error: string | null;
@@ -57,7 +58,7 @@ export default function PartyPortal({
         );
     }
 
-    const { party, outstanding_minor, documents } = portalData;
+    const { party, outstanding_minor, documents, can_accept_quotes = true } = portalData;
 
     return (
         <div className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
@@ -113,7 +114,11 @@ export default function PartyPortal({
                         {documents.map((d) => {
                             const dueMinor = Math.max(0, d.grand_total_minor - d.settled_minor);
                             const isQuote = d.doc_type === 'QUOTE';
-                            const canActOnQuote = isQuote && !d.portal_status;
+                            const canActOnQuote =
+                                Boolean(can_accept_quotes) &&
+                                isQuote &&
+                                !d.portal_status &&
+                                !['CONVERTED', 'CANCELLED', 'REJECTED'].includes(d.status);
 
                             return (
                                 <div key={d.id} className="rounded-xl border border-slate-200 p-4 text-xs">

@@ -17,6 +17,8 @@ class PosSession extends Model
             'cash_sales_minor' => 'integer',
             'upi_sales_minor' => 'integer',
             'card_sales_minor' => 'integer',
+            'cash_in_minor' => 'integer',
+            'cash_out_minor' => 'integer',
             'expected_cash_minor' => 'integer',
             'counted_cash_minor' => 'integer',
             'cash_variance_minor' => 'integer',

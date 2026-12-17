@@ -5,5 +5,13 @@
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#059669",
-  "description": "Zero-jargon Simple Mode, Tally Pro ERP, and Offline-First POS Counter"
+  "description": "Zero-jargon Simple Mode, Tally Pro ERP, and Offline-First POS Counter",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

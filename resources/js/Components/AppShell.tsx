@@ -16,12 +16,20 @@ import {
     Search,
     Settings,
     ShoppingCart,
+    SlidersHorizontal,
     Sparkles,
+    Store,
     ToggleLeft,
     ToggleRight,
     X,
 } from 'lucide-react';
 import { getLabels } from '../i18n/labels';
+import {
+    CATEGORY_CODES,
+    resolveCategoryMeta,
+    type BusinessCategoryInfo,
+    type PosSettings,
+} from '../lib/businessCategories';
 import { GO_TO_COMMANDS, PRO_NAV_GROUPS, SIMPLE_NAV_ITEMS } from '../lib/navigation';
 
 export interface SharedProps extends Record<string, unknown> {
@@ -43,7 +51,10 @@ export interface SharedProps extends Record<string, unknown> {
             base_currency: string;
             gst_scheme: string;
             tenancy_mode: string;
+            business_category?: string;
+            pos_settings?: PosSettings;
         };
+        categories?: Record<string, BusinessCategoryInfo>;
         activeBranch: { id: number; code: string; name: string; gstin?: string; state_code: string } | null;
         activeFy: { id: number; code: string; start_date: string; end_date: string; is_closed: boolean } | null;
         companies: Array<{ id: number; code: string; name: string }>;
@@ -97,6 +108,7 @@ export default function AppShell({
     const [companyForm, setCompanyForm] = useState({
         code: '',
         name: '',
+        business_category: 'GENERAL_RETAIL',
         state_code: '27',
         pan: '',
         gst_scheme: 'REGULAR',
@@ -105,6 +117,34 @@ export default function AppShell({
         fy_start_date: '2026-04-01',
         fy_end_date: '2027-03-31',
     });
+    const [storeSettingsForm, setStoreSettingsForm] = useState({
+        business_category: tenant?.company?.business_category ?? 'GENERAL_RETAIL',
+        pos_mode: (tenant?.company?.pos_settings?.pos_mode ?? 'SALE_AND_RECEIVE') as 'SALE_ONLY' | 'SALE_AND_RECEIVE',
+        show_shift_totals_on_pos: Boolean(tenant?.company?.pos_settings?.show_shift_totals_on_pos ?? false),
+        allow_pos_returns: Boolean(tenant?.company?.pos_settings?.allow_pos_returns ?? false),
+        allow_item_discount: Boolean(tenant?.company?.pos_settings?.allow_item_discount ?? true),
+        allow_global_discount: Boolean(tenant?.company?.pos_settings?.allow_global_discount ?? false),
+    });
+    const activeCategoryMeta = resolveCategoryMeta(tenant?.company?.business_category, tenant?.categories);
+
+    useEffect(() => {
+        setStoreSettingsForm({
+            business_category: tenant?.company?.business_category ?? 'GENERAL_RETAIL',
+            pos_mode: (tenant?.company?.pos_settings?.pos_mode ?? 'SALE_AND_RECEIVE') as 'SALE_ONLY' | 'SALE_AND_RECEIVE',
+            show_shift_totals_on_pos: Boolean(tenant?.company?.pos_settings?.show_shift_totals_on_pos ?? false),
+            allow_pos_returns: Boolean(tenant?.company?.pos_settings?.allow_pos_returns ?? false),
+            allow_item_discount: Boolean(tenant?.company?.pos_settings?.allow_item_discount ?? true),
+            allow_global_discount: Boolean(tenant?.company?.pos_settings?.allow_global_discount ?? false),
+        });
+    }, [
+        tenant?.company?.id,
+        tenant?.company?.business_category,
+        tenant?.company?.pos_settings?.pos_mode,
+        tenant?.company?.pos_settings?.show_shift_totals_on_pos,
+        tenant?.company?.pos_settings?.allow_pos_returns,
+        tenant?.company?.pos_settings?.allow_item_discount,
+        tenant?.company?.pos_settings?.allow_global_discount,
+    ]);
     const [passwordForm, setPasswordForm] = useState({
         current_password: '',
         password: '',
@@ -467,14 +507,17 @@ export default function AppShell({
                             <button
                                 type="button"
                                 onClick={() => setDrawerOpen(true)}
-                                title="Switch Company, Branch, FY or Settings"
+                                title="Switch Company, Business Category, Branch or Settings"
                                 className="hidden md:inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                             >
                                 <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                                <span className="truncate max-w-[200px] xl:max-w-xs">
+                                <span className="truncate max-w-[180px] xl:max-w-xs">
                                     {tenant.company.name}
                                     {tenant.activeBranch ? ` · ${tenant.activeBranch.code}` : ''}
                                     {tenant.activeFy ? ` · FY ${tenant.activeFy.code}` : ''}
+                                </span>
+                                <span className="rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                                    {activeCategoryMeta.short_label}
                                 </span>
                                 <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                             </button>
@@ -670,6 +713,108 @@ export default function AppShell({
                                 </div>
                             )}
 
+                            <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-1.5 font-bold uppercase tracking-wide text-indigo-900">
+                                        <Store className="h-3.5 w-3.5 text-indigo-600" />
+                                        <span>Admin Main Settings (Category &amp; POS)</span>
+                                    </div>
+                                    <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
+                                </div>
+
+                                <form
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        router.post('/organization/store-settings', storeSettingsForm, {
+                                            preserveScroll: true,
+                                            onSuccess: () => setDrawerOpen(false),
+                                        });
+                                    }}
+                                    className="space-y-2.5"
+                                >
+                                    <div>
+                                        <label className="mb-1 block font-semibold text-slate-700">Business Category (Drives Dashboard &amp; POS)</label>
+                                        <select
+                                            aria-label="Business Category"
+                                            value={storeSettingsForm.business_category}
+                                            onChange={(e) => setStoreSettingsForm((p) => ({ ...p, business_category: e.target.value }))}
+                                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800"
+                                        >
+                                            {CATEGORY_CODES.map((code) => {
+                                                const meta = resolveCategoryMeta(code, tenant?.categories);
+                                                return (
+                                                    <option key={code} value={code}>
+                                                        {meta.label}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+                                        <p className="mt-1 text-[11px] leading-snug text-slate-600">
+                                            {resolveCategoryMeta(storeSettingsForm.business_category, tenant?.categories).description}
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-1 block font-semibold text-slate-700">POS Counter Scope</label>
+                                        <select
+                                            aria-label="POS Counter Scope"
+                                            value={storeSettingsForm.pos_mode}
+                                            onChange={(e) => setStoreSettingsForm((p) => ({ ...p, pos_mode: e.target.value as 'SALE_ONLY' | 'SALE_AND_RECEIVE' }))}
+                                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-medium text-slate-800"
+                                        >
+                                            <option value="SALE_AND_RECEIVE">Counter Sale + Receive Purchase Order</option>
+                                            <option value="SALE_ONLY">Counter Sale Only</option>
+                                        </select>
+                                    </div>
+
+                                    <div className="space-y-1.5 rounded-xl border border-indigo-100 bg-white p-2.5 text-[11px] text-slate-700">
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={storeSettingsForm.show_shift_totals_on_pos}
+                                                onChange={(e) => setStoreSettingsForm((p) => ({ ...p, show_shift_totals_on_pos: e.target.checked }))}
+                                                className="rounded border-slate-300 text-indigo-600"
+                                            />
+                                            <span>Show opening float &amp; shift sales totals on POS header</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={storeSettingsForm.allow_pos_returns}
+                                                onChange={(e) => setStoreSettingsForm((p) => ({ ...p, allow_pos_returns: e.target.checked }))}
+                                                className="rounded border-slate-300 text-indigo-600"
+                                            />
+                                            <span>Allow salesperson to process POS returns</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={storeSettingsForm.allow_item_discount}
+                                                onChange={(e) => setStoreSettingsForm((p) => ({ ...p, allow_item_discount: e.target.checked }))}
+                                                className="rounded border-slate-300 text-indigo-600"
+                                            />
+                                            <span>Allow line-item discount at counter</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={storeSettingsForm.allow_global_discount}
+                                                onChange={(e) => setStoreSettingsForm((p) => ({ ...p, allow_global_discount: e.target.checked }))}
+                                                className="rounded border-slate-300 text-indigo-600"
+                                            />
+                                            <span>Allow extra bill-level discount at counter</span>
+                                        </label>
+                                    </div>
+
+                                    <button
+                                        type="submit"
+                                        className="w-full rounded-xl bg-indigo-600 py-2 font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                                    >
+                                        Save Category &amp; POS Settings
+                                    </button>
+                                </form>
+                            </div>
+
                             <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
                                 <div className="font-bold uppercase tracking-wide text-slate-500">Mode &amp; Language</div>
 
@@ -754,6 +899,7 @@ export default function AppShell({
                                                     setCompanyForm({
                                                         code: '',
                                                         name: '',
+                                                        business_category: 'GENERAL_RETAIL',
                                                         state_code: '27',
                                                         pan: '',
                                                         gst_scheme: 'REGULAR',
@@ -802,7 +948,18 @@ export default function AppShell({
                                                 <option value="UNREGISTERED">Unregistered</option>
                                             </select>
                                         </div>
-                                        <div className="grid grid-cols-2 gap-2">
+                                        <select
+                                            aria-label="New Business Category"
+                                            value={companyForm.business_category}
+                                            onChange={(e) => setCompanyForm((p) => ({ ...p, business_category: e.target.value }))}
+                                            className="w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                                        >
+                                            {CATEGORY_CODES.map((code) => {
+                                                const meta = resolveCategoryMeta(code, tenant?.categories);
+                                                return <option key={code} value={code}>{meta.label}</option>;
+                                            })}
+                                        </select>
+                                        <div className="grid grid-cols-3 gap-2">
                                             <input
                                                 placeholder="FY Code (2026-27)"
                                                 value={companyForm.fy_code}
@@ -811,9 +968,17 @@ export default function AppShell({
                                             />
                                             <input
                                                 type="date"
+                                                aria-label="FY Start Date"
                                                 value={companyForm.fy_start_date}
                                                 onChange={(e) => setCompanyForm((p) => ({ ...p, fy_start_date: e.target.value }))}
-                                                className="rounded-lg border border-slate-300 px-2.5 py-2"
+                                                className="rounded-lg border border-slate-300 px-2 py-2"
+                                            />
+                                            <input
+                                                type="date"
+                                                aria-label="FY End Date"
+                                                value={companyForm.fy_end_date}
+                                                onChange={(e) => setCompanyForm((p) => ({ ...p, fy_end_date: e.target.value }))}
+                                                className="rounded-lg border border-slate-300 px-2 py-2"
                                             />
                                         </div>
                                         <button

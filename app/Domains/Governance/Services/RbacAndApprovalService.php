@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Domains\Governance\Services;
 
 use App\Domains\Accounting\Exceptions\AccountingValidationException;
+use App\Domains\Accounting\Models\Voucher;
 use App\Domains\Accounting\Services\LedgerService;
 use App\Domains\Governance\Models\ApprovalRequest;
 use App\Domains\Governance\Models\ApprovalRule;
 use App\Domains\Governance\Models\AuditLog;
 use App\Domains\Governance\Models\RbacRole;
 use App\Domains\Governance\Models\RbacUserRole;
+use App\Domains\Organization\Models\Branch;
 use App\Domains\Parties\Models\CommercialDocument;
 use App\Domains\Parties\Services\CommercialPipelineService;
+use App\Domains\Payroll\Models\PayrollRun;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -170,10 +173,21 @@ final class RbacAndApprovalService
         ?int $branchId = null,
         ?string $remarks = null,
     ): ApprovalRequest {
+        $type = strtoupper(trim($entityType));
+        if ($branchId !== null) {
+            Branch::query()->where('company_id', $companyId)->findOrFail($branchId);
+        }
+        match ($type) {
+            'VOUCHER' => Voucher::query()->where('company_id', $companyId)->findOrFail($entityId),
+            'COMMERCIAL_DOC', 'COMMERCIAL_DOCUMENT' => CommercialDocument::query()->where('company_id', $companyId)->findOrFail($entityId),
+            'PAYROLL_RUN' => PayrollRun::query()->where('company_id', $companyId)->findOrFail($entityId),
+            default => null,
+        };
+
         return ApprovalRequest::query()->create([
             'company_id' => $companyId,
             'branch_id' => $branchId,
-            'entity_type' => strtoupper(trim($entityType)),
+            'entity_type' => $type,
             'entity_id' => $entityId,
             'amount_minor' => max(0, $amountMinor),
             'requested_by' => trim($requestedBy),

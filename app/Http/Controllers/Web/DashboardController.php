@@ -222,7 +222,6 @@ class DashboardController extends Controller
             'voucher_type' => ['required', 'string', 'in:'.implode(',', LedgerService::VALID_VOUCHER_TYPES)],
             'voucher_date' => ['required', 'date_format:Y-m-d'],
             'narration' => ['nullable', 'string'],
-            'reference_no' => ['nullable', 'string', 'max:100'],
             'reference_no' => ['nullable', 'string', 'max:64'],
             'lines' => ['required', 'array', 'min:2'],
             'lines.*.account_id' => ['required', 'integer'],
@@ -343,8 +342,11 @@ class DashboardController extends Controller
         }
     }
 
-    public function storeDocument(Request $request, CommercialPipelineService $pipeline): RedirectResponse
-    {
+    public function storeDocument(
+        Request $request,
+        CommercialPipelineService $pipeline,
+        RbacAndApprovalService $rbac,
+    ): RedirectResponse {
         $data = $request->validate([
             'company_id' => ['required', 'integer'],
             'branch_id' => ['required', 'integer'],
@@ -357,15 +359,27 @@ class DashboardController extends Controller
             'unit_price' => ['required_without:lines', 'nullable', 'string'],
             'gst_rate_pct' => ['required_without:lines', 'nullable', 'string'],
             'lines' => ['nullable', 'array', 'min:1'],
+            'lines.*.item_id' => ['nullable', 'integer'],
+            'lines.*.godown_id' => ['nullable', 'integer'],
             'lines.*.description' => ['required_with:lines', 'string', 'max:300'],
             'lines.*.quantity' => ['required_with:lines', 'string'],
             'lines.*.unit_price' => ['required_with:lines', 'string'],
             'lines.*.gst_rate_pct' => ['required_with:lines', 'string'],
             'lines.*.hsn_sac' => ['nullable', 'string', 'max:20'],
+            'currency' => ['nullable', 'string', 'size:3'],
+            'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'credit_override' => ['nullable', 'boolean'],
             'post_immediately' => ['nullable', 'boolean'],
         ]);
 
         try {
+            $companyId = (int) $data['company_id'];
+            $defaultGodownId = Godown::query()
+                ->where('company_id', $companyId)
+                ->orderByDesc('is_default')
+                ->value('id');
+
             $rawLines = ! empty($data['lines']) ? $data['lines'] : [[
                 'description' => $data['description'],
                 'quantity' => $data['quantity'],
@@ -373,25 +387,42 @@ class DashboardController extends Controller
                 'gst_rate_pct' => $data['gst_rate_pct'],
             ]];
             $lines = array_map(
-                fn (array $line) => [
-                    'description' => $line['description'],
-                    'hsn_sac' => $line['hsn_sac'] ?? null,
-                    'quantity' => $line['quantity'],
-                    'unit_price_minor' => Money::toMinor((string) $line['unit_price']),
-                    'gst_rate_bps' => (int) round((float) $line['gst_rate_pct'] * 100),
-                ],
+                function (array $line) use ($defaultGodownId): array {
+                    $itemId = ! empty($line['item_id']) ? (int) $line['item_id'] : null;
+                    $godownId = ! empty($line['godown_id']) ? (int) $line['godown_id'] : $defaultGodownId;
+
+                    return [
+                        'item_id' => $itemId,
+                        'godown_id' => $itemId ? $godownId : null,
+                        'description' => $line['description'],
+                        'hsn_sac' => $line['hsn_sac'] ?? null,
+                        'quantity' => $line['quantity'],
+                        'unit_price_minor' => Money::toMinor((string) $line['unit_price']),
+                        'gst_rate_bps' => (int) round((float) $line['gst_rate_pct'] * 100),
+                    ];
+                },
                 $rawLines,
             );
+            $actor = $this->actorEmail($request);
+            $creditOverride = ! empty($data['credit_override']);
+            if ($creditOverride && ! $request->user()?->is_super_admin) {
+                $rbac->assertAuthorized($companyId, $actor, 'parties.override_credit', (int) $data['branch_id']);
+            }
+
             $pipeline->createDocument(
-                companyId: (int) $data['company_id'],
+                companyId: $companyId,
                 branchId: (int) $data['branch_id'],
                 financialYearId: (int) $data['financial_year_id'],
                 partyId: (int) $data['party_id'],
                 docType: $data['doc_type'],
                 docDate: $data['doc_date'],
                 lines: $lines,
+                notes: $data['notes'] ?? null,
                 postImmediately: (bool) ($data['post_immediately'] ?? true),
-                actor: $this->actorEmail($request),
+                creditOverrideBy: $creditOverride ? $actor : null,
+                currency: ! empty($data['currency']) ? strtoupper((string) $data['currency']) : null,
+                exchangeRate: ! empty($data['exchange_rate']) ? (string) $data['exchange_rate'] : null,
+                actor: $actor,
             );
 
             return back()->with('flash', "Saved {$data['doc_type']}");
@@ -406,15 +437,30 @@ class DashboardController extends Controller
             'company_id' => ['required', 'integer'],
             'target_doc_type' => ['required', 'string'],
             'doc_date' => ['required', 'date_format:Y-m-d'],
+            'line_quantities' => ['nullable', 'array'],
+            'line_quantities.*' => ['nullable', 'numeric', 'min:0'],
+            'post_immediately' => ['nullable', 'boolean'],
         ]);
 
         try {
+            $lineQuantities = [];
+            foreach (($data['line_quantities'] ?? []) as $lineId => $qty) {
+                if ($qty !== null && $qty !== '') {
+                    $lineQuantities[(int) $lineId] = (string) $qty;
+                }
+            }
+
+            $postImmediately = $request->has('post_immediately')
+                ? $request->boolean('post_immediately')
+                : in_array($data['target_doc_type'], CommercialPipelineService::POSTABLE_DOCS, true);
+
             $pipeline->convertDocument(
                 companyId: (int) $data['company_id'],
                 sourceDocumentId: $documentId,
                 targetDocType: $data['target_doc_type'],
                 docDate: $data['doc_date'],
-                postImmediately: in_array($data['target_doc_type'], CommercialPipelineService::POSTABLE_DOCS, true),
+                lineQuantities: $lineQuantities !== [] ? $lineQuantities : null,
+                postImmediately: $postImmediately,
                 actor: $this->actorEmail($request),
             );
 
@@ -463,6 +509,7 @@ class DashboardController extends Controller
             'company_id' => ['required', 'integer'],
             'sku' => ['required', 'string', 'max:64'],
             'name' => ['required', 'string', 'max:200'],
+            'category' => ['nullable', 'string', 'max:80'],
             'base_unit_id' => ['required', 'integer'],
             'valuation_method' => ['required', 'in:FIFO,AVCO,LIFO'],
             'selling_price' => ['required', 'string'],
@@ -481,6 +528,7 @@ class DashboardController extends Controller
                 sellingPriceMinor: Money::toMinor($data['selling_price']),
                 reorderLevelQty: ! empty($data['reorder_level_qty']) ? $data['reorder_level_qty'] : '0',
                 actor: $this->actorEmail($request),
+                category: $data['category'] ?? null,
             );
 
             return back()->with('flash', "Created item {$data['sku']}");
@@ -528,6 +576,8 @@ class DashboardController extends Controller
             'quantity' => ['required', 'string'],
             'cash_amount' => ['nullable', 'string'],
             'upi_amount' => ['nullable', 'string'],
+            'service_mode' => ['nullable', 'string', 'max:32'],
+            'order_reference' => ['nullable', 'string', 'max:80'],
         ]);
 
         try {
@@ -548,6 +598,8 @@ class DashboardController extends Controller
                 items: [['item_id' => (int) $data['item_id'], 'quantity' => $data['quantity'], 'tax_inclusive' => true]],
                 payments: $payments,
                 actor: $this->actorEmail($request),
+                serviceMode: $data['service_mode'] ?? null,
+                orderReference: $data['order_reference'] ?? null,
             );
 
             return back()->with('flash', "POS Receipt {$inv->receipt_no}");
@@ -1045,9 +1097,18 @@ class DashboardController extends Controller
             'bills.*.pos_session_id' => ['required', 'integer'],
             'bills.*.bill_date' => ['required', 'date_format:Y-m-d'],
             'bills.*.items' => ['required', 'array', 'min:1'],
+            'bills.*.items.*.item_id' => ['required', 'integer'],
+            'bills.*.items.*.quantity' => ['required'],
+            'bills.*.items.*.unit_price_minor' => ['nullable', 'integer', 'min:0'],
+            'bills.*.items.*.discount_bps' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'bills.*.items.*.discount_minor' => ['nullable', 'integer', 'min:0'],
+            'bills.*.items.*.tax_inclusive' => ['nullable', 'boolean'],
             'bills.*.payments' => ['required', 'array', 'min:1'],
             'bills.*.party_id' => ['nullable', 'integer'],
+            'bills.*.price_list_id' => ['nullable', 'integer'],
             'bills.*.offline_bill_no' => ['nullable', 'string', 'max:64'],
+            'bills.*.service_mode' => ['nullable', 'string', 'max:32'],
+            'bills.*.order_reference' => ['nullable', 'string', 'max:80'],
         ]);
 
         try {

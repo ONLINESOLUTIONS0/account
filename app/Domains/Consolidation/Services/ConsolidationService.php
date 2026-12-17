@@ -16,6 +16,7 @@ use App\Domains\Consolidation\Models\IntercompanyLink;
 use App\Domains\Inventory\Services\InventoryService;
 use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\Company;
+use App\Domains\Organization\Models\CompanyUser;
 use App\Domains\Organization\Models\FinancialYear;
 use Illuminate\Support\Facades\DB;
 
@@ -33,11 +34,42 @@ final class ConsolidationService
 
     public function createGroup(string $code, string $name, string $reportingCurrency = 'INR'): CompanyGroup
     {
+        $cleanCode = strtoupper(trim($code));
+        if (CompanyGroup::query()->where('code', $cleanCode)->exists()) {
+            throw new AccountingValidationException("Consolidation group code '{$cleanCode}' already exists.");
+        }
+
         return CompanyGroup::query()->create([
-            'code' => strtoupper(trim($code)),
+            'code' => $cleanCode,
             'name' => trim($name),
             'reporting_currency' => strtoupper(trim($reportingCurrency)),
         ]);
+    }
+
+    public function assertUserGroupAccess(int $groupId, int $userId, bool $isSuperAdmin): void
+    {
+        $group = CompanyGroup::query()->findOrFail($groupId);
+        if ($isSuperAdmin) {
+            return;
+        }
+
+        $memberCompanyIds = CompanyGroupMember::query()
+            ->where('company_group_id', $group->id)
+            ->pluck('company_id');
+
+        if ($memberCompanyIds->isEmpty()) {
+            return;
+        }
+
+        $hasAccess = CompanyUser::query()
+            ->where('user_id', $userId)
+            ->where('is_active', true)
+            ->whereIn('company_id', $memberCompanyIds)
+            ->exists();
+
+        if (! $hasAccess) {
+            throw new AccountingValidationException('Cross-tenant access denied for requested consolidation group.');
+        }
     }
 
     public function addMember(

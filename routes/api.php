@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function (): void {
     // Public auth, health, OpenAPI spec & capability-token portal/UPI/webhook endpoints
     Route::get('/health', [NextGenErpController::class, 'health']);
-    Route::post('/auth/login', [AuthController::class, 'apiLogin']);
+    Route::post('/auth/login', [AuthController::class, 'apiLogin'])->middleware('throttle:10,1');
     Route::get('/openapi.json', [EnterpriseGovernanceController::class, 'openApiSpec']);
     Route::get('/portal/{token}', [PartyPipelineController::class, 'portalOverview']);
     Route::post('/portal/{token}/quotes/{quoteId}/respond', [PartyPipelineController::class, 'portalRespondQuote']);

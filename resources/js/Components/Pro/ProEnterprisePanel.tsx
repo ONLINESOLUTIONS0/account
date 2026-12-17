@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
 import { ErpField } from './ErpUi';
@@ -101,6 +101,7 @@ export function ProEnterprisePanel({
     const [partiesCsvText, setPartiesCsvText] = useState('');
     const [dpdpForm, setDpdpForm] = useState({ subject_type: 'PARTY', subject_id: '', reason: '' });
     const [printHtmlPreview, setPrintHtmlPreview] = useState<string | null>(null);
+    const printIframeRef = useRef<HTMLIFrameElement>(null);
 
     const openDocPrint = async (docId: number) => {
         const res = await fetch(`/documents/${docId}/print`, { headers: { Accept: 'application/json' } });
@@ -424,8 +425,14 @@ export function ProEnterprisePanel({
                                     onSuccess: () => setUdfForm((p) => ({ ...p, field_key: '', label: '' })),
                                 });
                             }}
-                            className="grid grid-cols-4 gap-1.5"
+                            className="grid grid-cols-5 gap-1.5"
                         >
+                            <select value={udfForm.target_entity} onChange={(e) => setUdfForm((p) => ({ ...p, target_entity: e.target.value }))} className={selectCls}>
+                                <option value="COMMERCIAL_DOCUMENT">Document</option>
+                                <option value="VOUCHER">Voucher</option>
+                                <option value="PARTY">Party</option>
+                                <option value="ITEM">Item</option>
+                            </select>
                             <input required placeholder="Key (po_ref)" value={udfForm.field_key} onChange={(e) => setUdfForm((p) => ({ ...p, field_key: e.target.value }))} className={inputCls} />
                             <input required placeholder="Label" value={udfForm.label} onChange={(e) => setUdfForm((p) => ({ ...p, label: e.target.value }))} className={inputCls} />
                             <select value={udfForm.field_type} onChange={(e) => setUdfForm((p) => ({ ...p, field_type: e.target.value }))} className={selectCls}>
@@ -440,9 +447,15 @@ export function ProEnterprisePanel({
                                 e.preventDefault();
                                 router.post('/enterprise/udfs/values', udfValForm, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-1.5"
+                            className="grid grid-cols-5 gap-1.5"
                         >
-                            <input required type="number" placeholder="Doc ID" value={udfValForm.entity_id} onChange={(e) => setUdfValForm((p) => ({ ...p, entity_id: e.target.value }))} className={inputCls} />
+                            <select value={udfValForm.entity_type} onChange={(e) => setUdfValForm((p) => ({ ...p, entity_type: e.target.value }))} className={selectCls}>
+                                <option value="COMMERCIAL_DOCUMENT">Document</option>
+                                <option value="VOUCHER">Voucher</option>
+                                <option value="PARTY">Party</option>
+                                <option value="ITEM">Item</option>
+                            </select>
+                            <input required type="number" placeholder="Entity ID" value={udfValForm.entity_id} onChange={(e) => setUdfValForm((p) => ({ ...p, entity_id: e.target.value }))} className={inputCls} />
                             <input required placeholder="Field Key" value={udfValForm.field_key} onChange={(e) => setUdfValForm((p) => ({ ...p, field_key: e.target.value }))} className={inputCls} />
                             <input required placeholder="Value" value={udfValForm.field_value} onChange={(e) => setUdfValForm((p) => ({ ...p, field_value: e.target.value }))} className={inputCls} />
                             <button type="submit" className={btnIndigoCls}>Set UDF Val</button>
@@ -459,15 +472,23 @@ export function ProEnterprisePanel({
                                     style_json: { accent_color: tplForm.accent_color, font: 'Inter', show_border: true },
                                 }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-1.5 border-t border-slate-200 pt-2"
+                            className="grid grid-cols-6 gap-1.5 border-t border-slate-200 pt-2 items-center"
                         >
                             <input required placeholder="Tpl Code" value={tplForm.template_code} onChange={(e) => setTplForm((p) => ({ ...p, template_code: e.target.value }))} className={inputCls} />
                             <input required placeholder="Template Name" value={tplForm.name} onChange={(e) => setTplForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            <select value={tplForm.doc_type} onChange={(e) => setTplForm((p) => ({ ...p, doc_type: e.target.value }))} className={selectCls}>
+                                <option value="TAX_INVOICE">TAX INVOICE</option>
+                                <option value="EXPORT_INVOICE">EXPORT INV</option>
+                                <option value="QUOTE">QUOTE</option>
+                                <option value="POS_BILL">POS BILL</option>
+                                <option value="PAYSLIP">PAYSLIP</option>
+                            </select>
                             <select value={tplForm.paper_size} onChange={(e) => setTplForm((p) => ({ ...p, paper_size: e.target.value }))} className={selectCls}>
                                 <option value="A4">A4</option>
                                 <option value="A5">A5</option>
                                 <option value="THERMAL_80MM">80mm</option>
                             </select>
+                            <input type="color" aria-label="Accent Color" value={tplForm.accent_color} onChange={(e) => setTplForm((p) => ({ ...p, accent_color: e.target.value }))} className="h-8 w-full rounded border border-slate-300 p-0.5 cursor-pointer" />
                             <button type="submit" className={btnDarkCls}>Save Tpl</button>
                         </form>
                     </div>
@@ -602,6 +623,9 @@ export function ProEnterprisePanel({
                                     <input required type="url" placeholder="https://..." value={webhookForm.target_url} onChange={(e) => setWebhookForm((p) => ({ ...p, target_url: e.target.value }))} className={inputCls} />
                                 </ErpField>
                                 <button type="submit" className={btnIndigoCls}>Add Webhook</button>
+                                <ErpField label="Subscribed Events (comma-separated)" className="col-span-3" required>
+                                    <input required placeholder="voucher.posted,invoice.created" value={webhookForm.events} onChange={(e) => setWebhookForm((p) => ({ ...p, events: e.target.value }))} className={inputCls} />
+                                </ErpField>
                             </form>
                             <div className="flex items-end gap-2 border-t border-slate-100 pt-3">
                                 <ErpField label="Test Event Name" className="flex-1">
@@ -710,11 +734,11 @@ export function ProEnterprisePanel({
                         <div className="flex items-center justify-between border-b pb-2">
                             <span className="text-sm font-bold">Print Studio Preview</span>
                             <div className="flex gap-2">
-                                <button type="button" onClick={() => window.print()} className={btnDarkCls}>Print</button>
+                                <button type="button" onClick={() => printIframeRef.current?.contentWindow?.print()} className={btnDarkCls}>Print</button>
                                 <button type="button" onClick={() => setPrintHtmlPreview(null)} className="rounded bg-slate-100 px-3 py-1 text-xs cursor-pointer">Close</button>
                             </div>
                         </div>
-                        <iframe srcDoc={printHtmlPreview} className="h-96 w-full rounded border" title="Print Studio Preview" />
+                        <iframe ref={printIframeRef} srcDoc={printHtmlPreview} className="h-96 w-full rounded border" title="Print Studio Preview" />
                     </div>
                 </div>
             )}

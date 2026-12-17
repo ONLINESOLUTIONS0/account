@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import AppShell, { type SharedProps } from '../../Components/AppShell';
 import { getLabels } from '../../i18n/labels';
+import { buildCategoryDashboardTiles, resolveCategoryMeta } from '../../lib/businessCategories';
 import { buildWhatsAppShareUrl, fmtINR } from '../../lib/format';
 
 interface SimpleHomeProps {
@@ -24,6 +25,9 @@ interface SimpleHomeProps {
         month_sales_minor: number;
         stock_value_minor: number;
         low_stock_count: number;
+        expiry_alerts_count?: number;
+        pending_po_count?: number;
+        today_pos_count?: number;
     };
     recentBills: Array<{
         id: number;
@@ -54,6 +58,18 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
     const { auth, tenant } = usePage().props as unknown as SharedProps;
     const t = getLabels(auth?.user?.locale);
     const companyId = tenant?.company?.id ?? 0;
+    const categoryMeta = resolveCategoryMeta(tenant?.company?.business_category, tenant?.categories);
+    const categoryTiles = buildCategoryDashboardTiles(
+        tenant?.company?.business_category,
+        {
+            todayPosCount: summary.today_pos_count ?? 0,
+            pendingPoCount: summary.pending_po_count ?? 0,
+            lowStockCount: summary.low_stock_count ?? 0,
+            expiryAlertsCount: summary.expiry_alerts_count ?? 0,
+            stockValueFormatted: fmtINR(summary.stock_value_minor),
+        },
+        'SIMPLE',
+    );
 
     const [question, setQuestion] = useState('');
     const [copilotReply, setCopilotReply] = useState<string | null>(null);
@@ -93,8 +109,20 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                 <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 p-5 text-white shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[11px] font-bold text-indigo-200 ring-1 ring-indigo-400/30">
+                                    {categoryMeta.label}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => window.dispatchEvent(new CustomEvent('lc:open-settings'))}
+                                    className="text-[11px] font-semibold text-emerald-300 hover:underline cursor-pointer"
+                                >
+                                    Change Category &rarr;
+                                </button>
+                            </div>
                             <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{t.greeting}</h1>
-                            <p className="text-xs text-slate-300">{t.subtitle}</p>
+                            <p className="text-xs text-slate-300">{categoryMeta.dashboard_focus}</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             <Link
@@ -162,6 +190,35 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                             </button>
                         </form>
                     )}
+                </div>
+
+                {/* Category-Wise Operations Strip */}
+                <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-extrabold text-indigo-950">
+                            {categoryMeta.label} · Store Snapshot
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent('lc:open-settings'))}
+                            className="font-semibold text-indigo-700 hover:underline cursor-pointer"
+                        >
+                            Configure Category &amp; POS &rarr;
+                        </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {categoryTiles.map((tile) => (
+                            <Link
+                                key={tile.title}
+                                href={tile.href ?? '/pos'}
+                                className="rounded-xl border border-slate-200 bg-white p-3 transition hover:border-indigo-300"
+                            >
+                                <div className="text-[11px] font-medium text-slate-500">{tile.title}</div>
+                                <div className="mt-1 text-base font-extrabold text-slate-900">{tile.value}</div>
+                                <div className="mt-0.5 text-[11px] text-slate-500">{tile.hint}</div>
+                            </Link>
+                        ))}
+                    </div>
                 </div>
 
                 {/* 4 Action Cards */}
@@ -350,14 +407,15 @@ export default function SimpleHome({ summary, recentBills, recentVouchers }: Sim
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <span className="font-bold text-slate-900">{fmtINR(b.grand_total_minor)}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => window.print()}
-                                                title="Print Page / Bill"
-                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                            <a
+                                                href={`/documents/${b.id}/print`}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                title="Print Invoice"
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                                             >
                                                 <Printer className="h-3.5 w-3.5" />
-                                            </button>
+                                            </a>
                                             <a
                                                 href={buildWhatsAppShareUrl(b.party?.phone, msg)}
                                                 target="_blank"

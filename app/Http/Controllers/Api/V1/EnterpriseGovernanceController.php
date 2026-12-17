@@ -100,29 +100,33 @@ class EnterpriseGovernanceController extends Controller
             'entity_type' => ['required', 'string', 'max:48'],
             'entity_id' => ['required', 'integer'],
             'amount_minor' => ['required', 'integer', 'min:0'],
-            'requested_by' => ['required', 'string', 'max:120'],
+            'requested_by' => ['nullable', 'string', 'max:120'],
             'branch_id' => ['nullable', 'integer'],
             'remarks' => ['nullable', 'string', 'max:300'],
         ]);
 
-        return response()->json([
-            'data' => $rbac->submitApprovalRequest(
-                $companyId,
-                $data['entity_type'],
-                (int) $data['entity_id'],
-                (int) $data['amount_minor'],
-                $data['requested_by'],
-                isset($data['branch_id']) ? (int) $data['branch_id'] : null,
-                $data['remarks'] ?? null,
-            ),
-        ], 201);
+        try {
+            return response()->json([
+                'data' => $rbac->submitApprovalRequest(
+                    $companyId,
+                    $data['entity_type'],
+                    (int) $data['entity_id'],
+                    (int) $data['amount_minor'],
+                    $this->actorEmail($request),
+                    isset($data['branch_id']) ? (int) $data['branch_id'] : null,
+                    $data['remarks'] ?? null,
+                ),
+            ], 201);
+        } catch (AccountingException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
     }
 
     public function reviewApproval(Request $request, int $companyId, int $requestId, RbacAndApprovalService $rbac): JsonResponse
     {
         $data = $request->validate([
             'decision' => ['required', 'in:APPROVED,REJECTED'],
-            'reviewer_actor' => ['required', 'string', 'max:120'],
+            'reviewer_actor' => ['nullable', 'string', 'max:120'],
             'remarks' => ['nullable', 'string', 'max:300'],
         ]);
 
@@ -132,7 +136,7 @@ class EnterpriseGovernanceController extends Controller
                     $companyId,
                     $requestId,
                     $data['decision'],
-                    $data['reviewer_actor'],
+                    $this->actorEmail($request),
                     $data['remarks'] ?? null,
                 ),
             ]);

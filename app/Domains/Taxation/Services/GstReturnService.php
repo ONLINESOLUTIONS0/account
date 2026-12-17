@@ -80,6 +80,7 @@ final class GstReturnService
 
         $posBills = PosInvoice::query()
             ->where('company_id', $companyId)
+            ->where('status', 'COMPLETED')
             ->whereBetween('bill_date', [$fromDate, $toDate])
             ->whereHas('posSession', fn ($q) => $q->where('branch_id', $branchId))
             ->get();
@@ -297,6 +298,7 @@ final class GstReturnService
 
         $posBills = PosInvoice::query()
             ->where('company_id', $companyId)
+            ->where('status', 'COMPLETED')
             ->whereBetween('bill_date', [$fromDate, $toDate])
             ->whereHas('posSession', fn ($q) => $q->where('branch_id', $branchId))
             ->get();
@@ -573,6 +575,15 @@ final class GstReturnService
         if ($act === 'REJECTED') {
             $entry->itc_eligible = false;
         }
+        $entry->save();
+
+        return $entry->fresh();
+    }
+
+    public function toggleGstr2bItc(int $companyId, int $gstr2bEntryId): Gstr2bEntry
+    {
+        $entry = Gstr2bEntry::query()->where('company_id', $companyId)->findOrFail($gstr2bEntryId);
+        $entry->itc_eligible = ! (bool) $entry->itc_eligible;
         $entry->save();
 
         return $entry->fresh();

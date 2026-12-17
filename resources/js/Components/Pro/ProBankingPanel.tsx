@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { fmtINR } from '../../lib/format';
 import { ErpBadge, ErpCollapsibleForm, ErpEmptyRow, ErpField } from './ErpUi';
-import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
+import { btnAmberCls, btnDarkCls, btnEmeraldCls, btnIndigoCls, btnOutlineCls, btnRoseCls, cardCls, inputCls, selectCls, todayOrFyStart } from './proUi';
 import { ProSubTabs } from './ProSubTabs';
 
 export function ProBankingPanel({
@@ -91,6 +91,14 @@ export function ProBankingPanel({
     });
     const [ctsCheque, setCtsCheque] = useState<any | null>(null);
     const [printLeafPayload, setPrintLeafPayload] = useState<any | null>(null);
+    const chequePrintRef = useRef<HTMLIFrameElement>(null);
+    const [chequeAction, setChequeAction] = useState<{
+        mode: 'deposit' | 'clear' | 'bounce';
+        cheque: any;
+        date: string;
+        reason: string;
+        bank_charges: string;
+    } | null>(null);
 
     const [upiForm, setUpiForm] = useState({ amount: '', purpose_note: 'Invoice Payment' });
     const [collectModal, setCollectModal] = useState<any | null>(null);
@@ -561,10 +569,51 @@ export function ProBankingPanel({
                                             )}
                                             {!['CLEARED', 'BOUNCED', 'CANCELLED'].includes(c.status) && (
                                                 <>
-                                                    <button type="button" onClick={() => router.post(`/cheques/${c.id}/clear`, { company_id: companyId, clear_date: c.cheque_date }, { preserveScroll: true })} className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800 cursor-pointer">
+                                                    {c.status !== 'DEPOSITED' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setChequeAction({
+                                                                    mode: 'deposit',
+                                                                    cheque: c,
+                                                                    date: c.is_pdc && c.cheque_date > defaultDate ? c.cheque_date : defaultDate,
+                                                                    reason: '',
+                                                                    bank_charges: '0',
+                                                                })
+                                                            }
+                                                            className="rounded bg-sky-100 px-1.5 py-0.5 font-semibold text-sky-800 cursor-pointer"
+                                                        >
+                                                            Deposit
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setChequeAction({
+                                                                mode: 'clear',
+                                                                cheque: c,
+                                                                date: c.is_pdc && c.cheque_date > defaultDate ? c.cheque_date : defaultDate,
+                                                                reason: '',
+                                                                bank_charges: '0',
+                                                            })
+                                                        }
+                                                        className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800 cursor-pointer"
+                                                    >
                                                         Clear
                                                     </button>
-                                                    <button type="button" onClick={() => router.post(`/cheques/${c.id}/bounce`, { company_id: companyId, bounced_date: defaultDate }, { preserveScroll: true })} className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-800 cursor-pointer">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setChequeAction({
+                                                                mode: 'bounce',
+                                                                cheque: c,
+                                                                date: defaultDate,
+                                                                reason: 'Insufficient Funds / Refer to Drawer',
+                                                                bank_charges: '250',
+                                                            })
+                                                        }
+                                                        className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-800 cursor-pointer"
+                                                    >
                                                         Bounce
                                                     </button>
                                                 </>
@@ -770,11 +819,54 @@ export function ProBankingPanel({
                             </div>
                         </div>
                         <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => window.print()} className={btnDarkCls}>
+                            <button type="button" onClick={() => chequePrintRef.current?.contentWindow?.print()} className={btnDarkCls}>
                                 Print Cheque
                             </button>
                         </div>
+                        <iframe
+                            ref={chequePrintRef}
+                            title="CTS Cheque Print Frame"
+                            className="hidden"
+                            srcDoc={`<!doctype html><html><body style="font-family:monospace;padding:18px;width:203mm;height:92mm;border:1px solid #999"><div style="display:flex;justify-content:space-between"><span><strong>A/C PAYEE ONLY</strong></span><span>DATE: ${String(ctsCheque.cheque_date ?? '').replace(/</g, '&lt;')}</span></div><h3 style="margin:20px 0 8px">PAY: ${String(printLeafPayload?.payee_line ?? ctsCheque.payee_or_drawer_name ?? '').replace(/</g, '&lt;')}</h3><p>${String(printLeafPayload?.amount_words ?? '').replace(/</g, '&lt;')}</p><div style="display:flex;justify-content:space-between;margin-top:20px"><span>CHQ #${String(ctsCheque.cheque_no ?? '').replace(/</g, '&lt;')}</span><strong>${String(printLeafPayload?.amount_box ?? fmtINR(ctsCheque.amount_minor)).replace(/</g, '&lt;')}</strong></div></body></html>`}
+                        />
                     </div>
+                </div>
+            )}
+
+            {chequeAction && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            if (chequeAction.mode === 'deposit') {
+                                router.post(`/cheques/${chequeAction.cheque.id}/deposit`, { deposit_date: chequeAction.date }, { preserveScroll: true, onSuccess: () => setChequeAction(null) });
+                            } else if (chequeAction.mode === 'clear') {
+                                router.post(`/cheques/${chequeAction.cheque.id}/clear`, { company_id: companyId, clear_date: chequeAction.date }, { preserveScroll: true, onSuccess: () => setChequeAction(null) });
+                            } else {
+                                router.post(`/cheques/${chequeAction.cheque.id}/bounce`, { company_id: companyId, bounced_date: chequeAction.date, reason: chequeAction.reason, bank_charges: chequeAction.bank_charges }, { preserveScroll: true, onSuccess: () => setChequeAction(null) });
+                            }
+                        }}
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+                    >
+                        <h3 className="text-sm font-bold text-slate-900 capitalize">{chequeAction.mode} Cheque #{chequeAction.cheque.cheque_no}</h3>
+                        <ErpField label={chequeAction.mode === 'deposit' ? 'Deposit Date' : chequeAction.mode === 'clear' ? 'Clearing Date' : 'Bounced Date'} required>
+                            <input type="date" required value={chequeAction.date} onChange={(e) => setChequeAction((p) => p ? { ...p, date: e.target.value } : p)} className={inputCls} />
+                        </ErpField>
+                        {chequeAction.mode === 'bounce' && (
+                            <>
+                                <ErpField label="Dishonour Reason" required>
+                                    <input required value={chequeAction.reason} onChange={(e) => setChequeAction((p) => p ? { ...p, reason: e.target.value } : p)} className={inputCls} />
+                                </ErpField>
+                                <ErpField label="Bank Return Charges (₹)">
+                                    <input type="number" step="0.01" value={chequeAction.bank_charges} onChange={(e) => setChequeAction((p) => p ? { ...p, bank_charges: e.target.value } : p)} className={inputCls} />
+                                </ErpField>
+                            </>
+                        )}
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setChequeAction(null)} className={btnOutlineCls}>Cancel</button>
+                            <button type="submit" className={chequeAction.mode === 'bounce' ? btnRoseCls : btnEmeraldCls}>Confirm</button>
+                        </div>
+                    </form>
                 </div>
             )}
         </div>

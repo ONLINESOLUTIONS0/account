@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Domains\Governance\Services\RbacAndApprovalService;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -46,6 +47,15 @@ final class EnsureRbacPermission
         );
 
         if (! $allowed) {
+            Log::channel('cert_in_siem')->warning('security.rbac_denied', [
+                'ist_timestamp' => now('Asia/Kolkata')->toIso8601String(),
+                'company_id' => $companyId,
+                'user_email' => $user->email,
+                'permission' => $permission,
+                'path' => $request->path(),
+                'ip' => $request->ip(),
+            ]);
+
             return $this->deny($request, 403, "Forbidden: missing permission '{$permission}'.");
         }
 

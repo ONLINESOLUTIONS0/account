@@ -6,8 +6,12 @@ namespace App\Domains\Parties\Services;
 
 use App\Domains\Accounting\DTOs\VoucherLineData;
 use App\Domains\Accounting\Exceptions\AccountingValidationException;
+use App\Domains\Accounting\Models\Account;
 use App\Domains\Accounting\Services\LedgerService;
+use App\Domains\Organization\Models\Branch;
+use App\Domains\Organization\Models\FinancialYear;
 use App\Domains\Parties\Models\CommercialDocument;
+use App\Domains\Parties\Models\Party;
 use App\Domains\Parties\Models\PartyPortalToken;
 use App\Domains\Parties\Models\RecurringTemplate;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +40,17 @@ final class RecurringAndPortalService
         ?string $endDate = null,
         bool $autoPost = true,
     ): RecurringTemplate {
+        Branch::query()->where('company_id', $companyId)->findOrFail($branchId);
+        FinancialYear::query()->where('company_id', $companyId)->findOrFail($financialYearId);
+        if ($partyId !== null) {
+            Party::query()->where('company_id', $companyId)->findOrFail($partyId);
+        }
+        foreach (($payload['lines'] ?? []) as $line) {
+            if (! empty($line['account_id'])) {
+                Account::query()->where('company_id', $companyId)->findOrFail((int) $line['account_id']);
+            }
+        }
+
         return RecurringTemplate::query()->create([
             'company_id' => $companyId,
             'branch_id' => $branchId,
@@ -147,6 +162,7 @@ final class RecurringAndPortalService
         return [
             'party' => $party,
             'outstanding_minor' => $outstanding,
+            'can_accept_quotes' => (bool) $tokenRec->can_accept_quotes,
             'documents' => $docs,
         ];
     }

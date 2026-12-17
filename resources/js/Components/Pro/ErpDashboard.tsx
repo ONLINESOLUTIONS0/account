@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowDownLeft,
@@ -12,8 +12,12 @@ import {
     Scale,
     ShieldCheck,
     ShoppingCart,
+    SlidersHorizontal,
+    Store,
     TrendingUp,
 } from 'lucide-react';
+import type { SharedProps } from '../AppShell';
+import { buildCategoryDashboardTiles, resolveCategoryMeta } from '../../lib/businessCategories';
 import { fmtINR } from '../../lib/format';
 import { ErpBadge, ErpEmptyRow } from './ErpUi';
 import { cardCls } from './proUi';
@@ -41,7 +45,24 @@ export function ErpDashboard({
     parties = [],
     items = [],
     reorderAlerts = [],
+    expiryAlerts = [],
+    pendingPoCount = 0,
+    todayPosCount = 0,
 }: Record<string, any>) {
+    const { tenant } = usePage<SharedProps>().props;
+    const categoryCode = company?.business_category ?? tenant?.company?.business_category ?? 'GENERAL_RETAIL';
+    const categoryMeta = resolveCategoryMeta(categoryCode, tenant?.categories);
+    const categoryTiles = buildCategoryDashboardTiles(
+        categoryCode,
+        {
+            todayPosCount,
+            pendingPoCount,
+            lowStockCount: reorderAlerts.length,
+            expiryAlertsCount: expiryAlerts.length,
+            stockValueFormatted: fmtINR(stockSummary?.total_valuation_minor ?? 0),
+        },
+        'PRO',
+    );
     const [chartView, setChartView] = useState<'pnl' | 'aging'>('pnl');
 
     const arTotal = Number(arAging?.total_outstanding_minor ?? 0);
@@ -103,6 +124,9 @@ export function ErpDashboard({
                             <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-200">
                                 {company?.gst_scheme ?? 'REGULAR'} GST
                             </span>
+                            <span className="rounded bg-indigo-500/30 px-2 py-0.5 text-[10px] text-indigo-100 ring-1 ring-indigo-300/30">
+                                {categoryMeta.label}
+                            </span>
                         </div>
                         <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{company?.name}</h1>
                         <p className="text-xs text-slate-300">
@@ -111,6 +135,13 @@ export function ErpDashboard({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent('lc:open-settings'))}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300/30 bg-indigo-500/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-500/30 cursor-pointer"
+                        >
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-200" /> Store Category Settings
+                        </button>
                         <Link
                             href="/pro/documents"
                             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-emerald-400"
@@ -130,6 +161,55 @@ export function ErpDashboard({
                             <ShoppingCart className="h-3.5 w-3.5 text-amber-300" /> POS Counter
                         </Link>
                     </div>
+                </div>
+            </div>
+
+            {/* Category-Wise Operations Strip (driven by Admin Main Settings) */}
+            <div className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/60 via-white to-slate-50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
+                            <Store className="h-4 w-4" />
+                        </span>
+                        <div>
+                            <div className="text-xs font-extrabold text-slate-900">
+                                {categoryMeta.label} Dashboard
+                            </div>
+                            <div className="text-[11px] text-slate-600">{categoryMeta.dashboard_focus}</div>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => window.dispatchEvent(new CustomEvent('lc:open-settings'))}
+                        className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                    >
+                        Switch Store Category &amp; POS Config
+                    </button>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {categoryTiles.map((tile) => {
+                        const valCls =
+                            tile.tone === 'rose'
+                                ? 'text-rose-700'
+                                : tile.tone === 'amber'
+                                  ? 'text-amber-700'
+                                  : tile.tone === 'emerald'
+                                    ? 'text-emerald-700'
+                                    : tile.tone === 'indigo'
+                                      ? 'text-indigo-700'
+                                      : 'text-slate-800';
+                        return (
+                            <Link
+                                key={tile.title}
+                                href={tile.href ?? '/pos'}
+                                className="rounded-xl border border-slate-200/90 bg-white p-3 transition hover:border-indigo-300 hover:shadow-xs"
+                            >
+                                <div className="text-[11px] font-semibold text-slate-500">{tile.title}</div>
+                                <div className={`mt-1 text-base font-extrabold ${valCls}`}>{tile.value}</div>
+                                <div className="mt-0.5 text-[11px] text-slate-500">{tile.hint}</div>
+                            </Link>
+                        );
+                    })}
                 </div>
             </div>
 

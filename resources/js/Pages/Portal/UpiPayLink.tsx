@@ -37,6 +37,7 @@ export default function UpiPayLink({
     };
 
     const isPaid = upiRequest.status === 'PAID';
+    const isClosed = isPaid || ['EXPIRED', 'CANCELLED'].includes(upiRequest.status);
 
     return (
         <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 p-4">
@@ -81,12 +82,28 @@ export default function UpiPayLink({
                             <span className="font-mono">{upiRequest.utr_no}</span>
                         </div>
                     )}
+                    {upiRequest.paid_at && (
+                        <div className="flex justify-between text-slate-600">
+                            <span>Paid At</span>
+                            <span className="font-mono">{new Date(upiRequest.paid_at).toLocaleString()}</span>
+                        </div>
+                    )}
+                    {!isPaid && upiRequest.expires_at && (
+                        <div className="flex justify-between text-slate-500">
+                            <span>Expires At</span>
+                            <span className="font-mono">{new Date(upiRequest.expires_at).toLocaleString()}</span>
+                        </div>
+                    )}
                 </div>
 
                 {isPaid ? (
                     <div className="flex items-center justify-center gap-2 rounded-xl bg-emerald-50 py-3 text-sm font-bold text-emerald-800">
                         <CheckCircle2 className="h-5 w-5" />
-                        <span>Payment Received & Recorded</span>
+                        <span>Payment Received &amp; Recorded</span>
+                    </div>
+                ) : isClosed ? (
+                    <div className="rounded-xl bg-rose-50 py-3 text-center text-sm font-bold text-rose-700">
+                        This payment link is {upiRequest.status} and can no longer accept payments.
                     </div>
                 ) : (
                     <div className="space-y-2">

@@ -2,10 +2,17 @@ export interface OfflineCatalogItem {
     id: number;
     sku: string;
     barcode: string | null;
+    hsn_sac?: string | null;
     name: string;
+    category?: string | null;
     unit: string;
     gst_rate_bps: number;
     selling_price_minor: number;
+    allow_negative_stock?: boolean;
+    track_batches?: boolean;
+    track_expiry?: boolean;
+    track_serials?: boolean;
+    attributes?: Record<string, unknown>;
     stock_qty: string;
 }
 
@@ -15,7 +22,17 @@ export interface QueuedOfflinePosBill {
     pos_session_id: number;
     bill_date: string;
     party_id: number | null;
-    items: Array<{ item_id: number; quantity: string; unit_price_minor: number; tax_inclusive: boolean }>;
+    price_list_id?: number | null;
+    service_mode?: string | null;
+    order_reference?: string | null;
+    items: Array<{
+        item_id: number;
+        quantity: string;
+        unit_price_minor: number;
+        discount_bps?: number;
+        discount_minor?: number;
+        tax_inclusive: boolean;
+    }>;
     payments: Array<{ method: 'CASH' | 'UPI' | 'CARD'; amount_minor: number }>;
     grand_total_minor: number;
     created_at: string;

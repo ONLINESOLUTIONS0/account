@@ -16,6 +16,7 @@ use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\Company;
 use App\Domains\Organization\Models\CompanyUser;
 use App\Domains\Organization\Models\FinancialYear;
+use App\Domains\Organization\Support\BusinessCategories;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -49,6 +50,7 @@ final class OrganizationService
         string $fyStartDate = '2026-04-01',
         string $fyEndDate = '2027-03-31',
         string $actor = 'system',
+        ?string $businessCategory = null,
     ): array {
         $cleanCode = strtoupper(trim($code));
         $cleanName = trim($name);
@@ -62,7 +64,7 @@ final class OrganizationService
         return DB::transaction(function () use (
             $cleanCode, $cleanName, $legalName, $baseCurrency, $currencyScale,
             $countryCode, $stateCode, $pan, $gstScheme, $hoBranchCode,
-            $hoBranchName, $hoGstin, $fyCode, $fyStartDate, $fyEndDate, $actor
+            $hoBranchName, $hoGstin, $fyCode, $fyStartDate, $fyEndDate, $actor, $businessCategory
         ): array {
             $company = Company::query()->create([
                 'code' => $cleanCode,
@@ -74,6 +76,8 @@ final class OrganizationService
                 'state_code' => trim($stateCode),
                 'pan' => $pan ? strtoupper(trim($pan)) : null,
                 'gst_scheme' => $gstScheme,
+                'business_category' => BusinessCategories::normalizeCategory($businessCategory),
+                'pos_settings_json' => BusinessCategories::defaultPosSettings(),
                 'is_active' => true,
             ]);
 
@@ -366,6 +370,51 @@ final class OrganizationService
             );
 
             return $membership;
+        });
+    }
+
+    /**
+     * Update Admin Store Settings: Business Category & Salesperson POS terminal controls.
+     *
+     * @param  array<string, mixed>  $posSettings
+     */
+    public function updateStoreSettings(
+        int $companyId,
+        string $businessCategory,
+        array $posSettings,
+        string $actor = 'system',
+    ): Company {
+        return DB::transaction(function () use ($companyId, $businessCategory, $posSettings, $actor): Company {
+            $company = Company::query()->lockForUpdate()->findOrFail($companyId);
+            $before = [
+                'business_category' => $company->business_category,
+                'pos_settings_json' => $company->pos_settings_json,
+            ];
+
+            $normalizedCat = BusinessCategories::normalizeCategory($businessCategory);
+            $normalizedPos = BusinessCategories::normalizeSettings(array_merge(
+                $company->resolvedPosSettings(),
+                $posSettings,
+            ));
+
+            $company->business_category = $normalizedCat;
+            $company->pos_settings_json = $normalizedPos;
+            $company->save();
+
+            $this->auditLog->append(
+                companyId: $company->id,
+                entityType: 'COMPANY',
+                entityId: $company->id,
+                action: 'STORE_SETTINGS_UPDATE',
+                actor: $actor,
+                before: $before,
+                after: [
+                    'business_category' => $company->business_category,
+                    'pos_settings_json' => $company->pos_settings_json,
+                ],
+            );
+
+            return $company->fresh();
         });
     }
 }

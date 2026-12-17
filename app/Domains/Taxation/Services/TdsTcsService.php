@@ -66,6 +66,7 @@ final class TdsTcsService
         string $validTo,
         int $limitMinor = 0,
     ): TdsLowerCertificate {
+        Party::query()->where('company_id', $companyId)->findOrFail($partyId);
         $section = TdsSection::query()->where('company_id', $companyId)->where('section_code', strtoupper($sectionCode))->firstOrFail();
 
         return TdsLowerCertificate::query()->create([

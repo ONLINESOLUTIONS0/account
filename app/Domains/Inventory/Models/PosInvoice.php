@@ -15,10 +15,12 @@ class PosInvoice extends Model
     {
         return [
             'bill_date' => 'date:Y-m-d',
+            'discount_minor' => 'integer',
             'taxable_minor' => 'integer',
             'cgst_minor' => 'integer',
             'sgst_minor' => 'integer',
             'grand_total_minor' => 'integer',
+            'returned_at' => 'datetime',
             'payments_json' => 'array',
             'thermal_payload_json' => 'array',
         ];

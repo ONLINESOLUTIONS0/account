@@ -106,14 +106,18 @@ final class NextGenWebController extends Controller
         $company = $resolved['company'];
         abort_unless($company !== null, 403);
 
-        $res = $indAs->recognizeDuePeriods(
-            companyId: $company->id,
-            scheduleId: $scheduleId,
-            asOfDate: (string) $request->input('as_of_date', date('Y-m-d')),
-            actor: $this->actorEmail($request),
-        );
+        try {
+            $res = $indAs->recognizeDuePeriods(
+                companyId: $company->id,
+                scheduleId: $scheduleId,
+                asOfDate: (string) $request->input('as_of_date', date('Y-m-d')),
+                actor: $this->actorEmail($request),
+            );
 
-        return back()->with('flash', "Recognized {$res['recognized_count']} Ind AS 115 periods.");
+            return back()->with('flash', "Recognized {$res['recognized_count']} Ind AS 115 periods.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['indas115' => $e->getMessage()]);
+        }
     }
 
     public function runMrp(Request $request, TenantContext $ctx, LandedCostAndMrpService $erp): RedirectResponse
@@ -128,13 +132,17 @@ final class NextGenWebController extends Controller
             'qty' => ['required', 'numeric', 'gt:0'],
         ]);
 
-        $run = $erp->runMrpNetting(
-            companyId: $company->id,
-            runDate: $data['run_date'],
-            demands: [['item_id' => (int) $data['item_id'], 'qty' => (string) $data['qty']]],
-        );
+        try {
+            $run = $erp->runMrpNetting(
+                companyId: $company->id,
+                runDate: $data['run_date'],
+                demands: [['item_id' => (int) $data['item_id'], 'qty' => (string) $data['qty']]],
+            );
 
-        return back()->with('flash', "MRP Run #{$run->id} completed.");
+            return back()->with('flash', "MRP Run #{$run->id} completed.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['consolidation' => $e->getMessage()]);
+        }
     }
 
     public function createBin(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): RedirectResponse
@@ -169,6 +177,7 @@ final class NextGenWebController extends Controller
     {
         $resolved = $ctx->resolveForRequest($request);
         $company = $resolved['company'];
+        $fy = $resolved['fy'];
         abort_unless($company !== null, 403);
 
         $data = $request->validate([
@@ -179,21 +188,30 @@ final class NextGenWebController extends Controller
             'free_qty' => ['nullable', 'numeric', 'min:0'],
             'discount_pct' => ['nullable', 'numeric', 'min:0', 'max:90'],
             'item_id' => ['nullable', 'integer'],
+            'valid_from' => ['nullable', 'date_format:Y-m-d'],
+            'valid_to' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $scheme = $dist->createScheme(
-            companyId: $company->id,
-            code: $data['code'],
-            name: $data['name'],
-            schemeType: $data['scheme_type'],
-            minQty: (string) $data['min_qty'],
-            freeQty: (string) ($data['free_qty'] ?? '0'),
-            discountBps: (int) round((float) ($data['discount_pct'] ?? 0) * 100),
-            itemId: ! empty($data['item_id']) ? (int) $data['item_id'] : null,
-            validFrom: date('Y-01-01'),
-        );
+        $defaultFrom = $fy ? $fy->start_date->format('Y-m-d') : date('Y-m-d');
 
-        return back()->with('flash', "Trade scheme {$scheme->code} activated.");
+        try {
+            $scheme = $dist->createScheme(
+                companyId: $company->id,
+                code: $data['code'],
+                name: $data['name'],
+                schemeType: $data['scheme_type'],
+                minQty: (string) $data['min_qty'],
+                freeQty: (string) ($data['free_qty'] ?? '0'),
+                discountBps: (int) round((float) ($data['discount_pct'] ?? 0) * 100),
+                itemId: ! empty($data['item_id']) ? (int) $data['item_id'] : null,
+                validFrom: $data['valid_from'] ?? $defaultFrom,
+                validTo: $data['valid_to'] ?? null,
+            );
+
+            return back()->with('flash', "Trade scheme {$scheme->code} activated.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['distribution' => $e->getMessage()]);
+        }
     }
 
     public function createRoute(Request $request, TenantContext $ctx, DistributionAndSchemeService $dist): RedirectResponse
@@ -210,16 +228,20 @@ final class NextGenWebController extends Controller
             'beat_day' => ['required', 'string', 'max:24'],
         ]);
 
-        $route = $dist->createSalesRoute(
-            companyId: $company->id,
-            branchId: $branch->id,
-            routeCode: $data['route_code'],
-            routeName: $data['name'],
-            salesmanName: $data['salesman_name'],
-            beatDay: $data['beat_day'],
-        );
+        try {
+            $route = $dist->createSalesRoute(
+                companyId: $company->id,
+                branchId: $branch->id,
+                routeCode: $data['route_code'],
+                routeName: $data['name'],
+                salesmanName: $data['salesman_name'],
+                beatDay: $data['beat_day'],
+            );
 
-        return back()->with('flash', "Beat route {$route->route_code} created.");
+            return back()->with('flash', "Beat route {$route->route_code} created.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['distribution' => $e->getMessage()]);
+        }
     }
 
     public function createConsolidationGroup(Request $request, TenantContext $ctx, ConsolidationService $consol): RedirectResponse
@@ -234,14 +256,18 @@ final class NextGenWebController extends Controller
             'reporting_currency' => ['nullable', 'string', 'size:3'],
         ]);
 
-        $group = $consol->createGroup(
-            code: $data['code'],
-            name: $data['name'],
-            reportingCurrency: strtoupper((string) ($data['reporting_currency'] ?? 'INR')),
-        );
-        $consol->addMember($group->id, $company->id, 'PARENT', 10000);
+        try {
+            $group = $consol->createGroup(
+                code: $data['code'],
+                name: $data['name'],
+                reportingCurrency: strtoupper((string) ($data['reporting_currency'] ?? 'INR')),
+            );
+            $consol->addMember($group->id, $company->id, 'PARENT', 10000);
 
-        return back()->with('flash', "Consolidation Group {$group->name} created with active entity as Parent.");
+            return back()->with('flash', "Consolidation Group {$group->name} created with active entity as Parent.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['consolidation' => $e->getMessage()]);
+        }
     }
 
     public function syncIms(Request $request, TenantContext $ctx, DpiAndMessagingService $dpi): RedirectResponse
@@ -545,7 +571,7 @@ final class NextGenWebController extends Controller
             channel: $data['channel'],
             recipient: $data['recipient'],
             templateCode: $data['template_code'],
-            payload: ['message' => $data['message_text']],
+            payload: ['text' => $data['message_text'], 'message' => $data['message_text']],
         );
 
         return back()->with('flash', "{$msg->channel} message queued to {$msg->recipient}.");
@@ -559,13 +585,15 @@ final class NextGenWebController extends Controller
 
         $data = $request->validate([
             'group_id' => ['required', 'integer'],
-            'company_id' => ['required', 'integer'],
-            'role' => ['required', 'in:PARENT,SUBSIDIARY,ASSOCIATE'],
+            'member_company_id' => ['required_without:company_id', 'nullable', 'integer'],
+            'company_id' => ['required_without:member_company_id', 'nullable', 'integer'],
+            'role' => ['required', 'in:PARENT,SUBSIDIARY'],
             'ownership_bps' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $user = $request->user();
-        $targetCompanyId = (int) $data['company_id'];
+        $groupId = (int) $data['group_id'];
+        $targetCompanyId = (int) ($data['member_company_id'] ?? $data['company_id']);
         $allowedTarget = $user && ($user->is_super_admin || CompanyUser::query()
             ->where('company_id', $targetCompanyId)
             ->where('user_id', $user->id)
@@ -574,8 +602,9 @@ final class NextGenWebController extends Controller
         abort_unless($allowedTarget, 403);
 
         try {
+            $consol->assertUserGroupAccess($groupId, (int) $user->id, (bool) $user->is_super_admin);
             $consol->addMember(
-                groupId: (int) $data['group_id'],
+                groupId: $groupId,
                 companyId: $targetCompanyId,
                 role: $data['role'],
                 ownershipBps: (int) ($data['ownership_bps'] ?? 10000),
@@ -633,17 +662,25 @@ final class NextGenWebController extends Controller
         $data = $request->validate([
             'group_id' => ['required', 'integer'],
             'seller_company_id' => ['required', 'integer'],
-            'buyer_company_id' => ['required', 'integer'],
+            'buyer_company_id' => ['required', 'integer', 'different:seller_company_id'],
             'amount' => ['required', 'string'],
             'txn_date' => ['required', 'date_format:Y-m-d'],
             'narration' => ['nullable', 'string', 'max:250'],
         ]);
 
+        $user = $request->user();
+        $sellerId = (int) $data['seller_company_id'];
+        $buyerId = (int) $data['buyer_company_id'];
+        $hasSeller = $user && ($user->is_super_admin || CompanyUser::query()->where('company_id', $sellerId)->where('user_id', $user->id)->where('is_active', true)->exists());
+        $hasBuyer = $user && ($user->is_super_admin || CompanyUser::query()->where('company_id', $buyerId)->where('user_id', $user->id)->where('is_active', true)->exists());
+        abort_unless($hasSeller && $hasBuyer, 403, 'Cross-tenant access denied for intercompany parties.');
+
         try {
+            $consol->assertUserGroupAccess((int) $data['group_id'], (int) $user->id, (bool) $user->is_super_admin);
             $link = $consol->postIntercompanyTransaction(
                 groupId: (int) $data['group_id'],
-                sellerCompanyId: (int) $data['seller_company_id'],
-                buyerCompanyId: (int) $data['buyer_company_id'],
+                sellerCompanyId: $sellerId,
+                buyerCompanyId: $buyerId,
                 amountMinor: Money::toMinor($data['amount']),
                 txnDate: $data['txn_date'],
                 fyCode: $fy->code,

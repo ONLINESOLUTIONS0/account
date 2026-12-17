@@ -100,6 +100,18 @@ final class SimpleModeController extends Controller
             ->limit(8)
             ->get();
 
+        $pendingPoCount = CommercialDocument::query()
+            ->where('company_id', $company->id)
+            ->where('doc_type', 'PURCHASE_ORDER')
+            ->whereIn('status', ['OPEN', 'PARTIALLY_CONVERTED'])
+            ->count();
+
+        $todayPosCount = \App\Domains\Inventory\Models\PosInvoice::query()
+            ->where('company_id', $company->id)
+            ->where('bill_date', date('Y-m-d'))
+            ->where('status', 'COMPLETED')
+            ->count();
+
         return Inertia::render('Simple/Home', [
             'summary' => [
                 'to_receive_minor' => (int) ($arAging['total_outstanding_minor'] ?? 0),
@@ -108,6 +120,9 @@ final class SimpleModeController extends Controller
                 'month_sales_minor' => $monthSalesMinor,
                 'stock_value_minor' => (int) ($stockSummary['total_valuation_minor'] ?? 0),
                 'low_stock_count' => count($inventory->getReorderAlerts($company->id)),
+                'expiry_alerts_count' => count($inventory->getBatchExpiryAlerts($company->id)),
+                'pending_po_count' => $pendingPoCount,
+                'today_pos_count' => $todayPosCount,
             ],
             'recentBills' => $recentBills,
             'recentVouchers' => $recentVouchers,
@@ -221,7 +236,7 @@ final class SimpleModeController extends Controller
                         purposeNote: "Bill {$doc->doc_no}",
                         actor: $this->actorEmail($request),
                     );
-                    $upiNote = " | UPI Ref: {$qr->txn_ref}";
+                    $upiNote = " | UPI Ref: {$qr->txn_ref} | Pay Link: ".url("/pay/{$qr->payment_link_token}");
                 }
             }
 
@@ -419,6 +434,7 @@ final class SimpleModeController extends Controller
             'action_mode' => ['required', 'in:NEW_ITEM,ADD_STOCK'],
             'item_id' => ['required_if:action_mode,ADD_STOCK', 'nullable', 'integer'],
             'name' => ['required_if:action_mode,NEW_ITEM', 'nullable', 'string', 'max:200'],
+            'category' => ['nullable', 'string', 'max:80'],
             'sku' => ['nullable', 'string', 'max:64'],
             'selling_price' => ['required_if:action_mode,NEW_ITEM', 'nullable', 'string'],
             'cost_price' => ['nullable', 'string'],
@@ -459,6 +475,7 @@ final class SimpleModeController extends Controller
                     sellingPriceMinor: $sellMinor,
                     reorderLevelQty: '5',
                     actor: $actor,
+                    category: $data['category'] ?? null,
                 );
 
                 $inventory->recordInward(

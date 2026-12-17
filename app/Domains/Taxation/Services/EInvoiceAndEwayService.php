@@ -243,4 +243,50 @@ final class EInvoiceAndEwayService
 
         return $ewb;
     }
+
+    public function updateEwayBillVehicle(
+        int $companyId,
+        int $ewbId,
+        string $vehicleNo,
+        string $transportMode = 'ROAD',
+        string $reason = 'Part-B Vehicle Update',
+        string $actor = 'system',
+    ): EwayBill {
+        $ewb = EwayBill::query()->where('company_id', $companyId)->findOrFail($ewbId);
+        if ($ewb->status !== 'ACTIVE') {
+            throw new AccountingValidationException("E-Way Bill {$ewb->ewb_no} is {$ewb->status} and cannot update Part-B.");
+        }
+
+        $before = $ewb->toArray();
+        $ewb->vehicle_no = strtoupper(trim($vehicleNo));
+        $ewb->transport_mode = strtoupper(trim($transportMode));
+        $payload = $ewb->ewb_payload_json ?? [];
+        $payload['vehicleNo'] = $ewb->vehicle_no;
+        $payload['partBReason'] = $reason;
+        $ewb->ewb_payload_json = $payload;
+        $ewb->save();
+
+        $this->auditLog->append($companyId, 'EWAY_BILL', $ewb->id, 'UPDATE_PART_B', $actor, before: $before, after: $ewb->toArray());
+
+        return $ewb;
+    }
+
+    public function cancelEwayBill(int $companyId, int $ewbId, string $reason, string $actor = 'system'): EwayBill
+    {
+        $ewb = EwayBill::query()->where('company_id', $companyId)->findOrFail($ewbId);
+        if ($ewb->status === 'CANCELLED') {
+            throw new AccountingValidationException("E-Way Bill {$ewb->ewb_no} is already cancelled.");
+        }
+
+        $before = $ewb->toArray();
+        $ewb->status = 'CANCELLED';
+        $payload = $ewb->ewb_payload_json ?? [];
+        $payload['cancelReason'] = $reason;
+        $ewb->ewb_payload_json = $payload;
+        $ewb->save();
+
+        $this->auditLog->append($companyId, 'EWAY_BILL', $ewb->id, 'CANCEL', $actor, before: $before, after: $ewb->toArray());
+
+        return $ewb;
+    }
 }

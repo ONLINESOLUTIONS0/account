@@ -15,7 +15,7 @@ export default function MoneyIn({
     cashBankAccounts: Array<{ id: number; code: string; name: string; account_subtype: string }>;
     arAging: {
         total_outstanding_minor: number;
-        bills: Array<{ document_id: number; doc_no: string; party_name: string; unpaid_minor: number; days_overdue: number }>;
+        bills: Array<{ document_id: number; doc_no: string; party_id?: number; party_name: string; unpaid_minor: number; days_overdue: number }>;
     };
     defaultDate: string;
 }) {
@@ -68,6 +68,7 @@ export default function MoneyIn({
                                 onChange={(e) => setForm((p) => ({ ...p, party_id: e.target.value }))}
                                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
                             >
+                                {customers.length === 0 && <option value="">Add a customer first</option>}
                                 {customers.map((c) => (
                                     <option key={c.id} value={c.id}>
                                         {c.name}
@@ -131,7 +132,8 @@ export default function MoneyIn({
 
                         <button
                             type="submit"
-                            className="w-full rounded-xl bg-sky-600 py-3 text-sm font-bold text-white hover:bg-sky-700 cursor-pointer"
+                            disabled={customers.length === 0 || cashBankAccounts.length === 0 || !form.party_id || !form.account_id}
+                            className="w-full rounded-xl bg-sky-600 py-3 text-sm font-bold text-white hover:bg-sky-700 disabled:opacity-40 cursor-pointer"
                         >
                             Save Money Received (Auto-Settle Oldest Bills)
                         </button>
@@ -160,7 +162,7 @@ export default function MoneyIn({
                                         <span className="font-bold text-slate-900">{fmtINR(b.unpaid_minor)}</span>
                                         <a
                                             href={buildWhatsAppShareUrl(
-                                                null,
+                                                customers.find((c) => c.id === b.party_id || c.name === b.party_name)?.phone ?? null,
                                                 `Reminder from ${tenant?.company?.name ?? 'LedgerCraft'}: Bill ${b.doc_no} balance ${fmtINR(b.unpaid_minor)} is pending.`
                                             )}
                                             target="_blank"

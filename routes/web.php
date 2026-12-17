@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Route;
 
 // Public Authentication & Self-Service Portal / UPI Payment Link Routes
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login'])->name('login.attempt');
-Route::post('/register', [AuthController::class, 'register'])->name('register');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.attempt');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('register');
 Route::post('/demo-login', [AuthController::class, 'demoLogin'])->name('demo.login');
 Route::get('/portal/{token}', [ProMasterAndOpsController::class, 'portalOverview'])->name('portal.show');
 Route::post('/portal/{token}/quotes/{quoteId}/respond', [ProMasterAndOpsController::class, 'portalRespondQuote'])->name('portal.quote.respond');
@@ -118,19 +118,26 @@ Route::middleware(['auth', 'company.scope'])->group(function (): void {
     Route::post('/pro/erp/landed-cost', [NextGenWebController::class, 'applyLandedCost'])->middleware('rbac:inventory.manage')->name('pro.erp.landed_cost.store');
 
     Route::get('/pro/reports/ledger/{accountId}', [ProActionsController::class, 'ledgerStatement'])->middleware('rbac:reports.view')->name('pro.reports.ledger');
+    Route::get('/pro/reports/export/{type}', [ProActionsController::class, 'exportReportCsv'])->middleware('rbac:reports.view')->name('pro.reports.export');
     Route::post('/parties/{partyId}/portal-token', [ProActionsController::class, 'issuePartyPortalToken'])->middleware('rbac:parties.manage')->name('parties.portal_token');
     Route::post('/documents/{documentId}/post', [ProActionsController::class, 'postDocument'])->middleware('rbac:documents.create')->name('documents.post');
+    Route::post('/documents/{documentId}/update', [ProActionsController::class, 'updateDraftDocument'])->middleware('rbac:documents.create')->name('documents.update');
+    Route::post('/documents/{documentId}/cancel', [ProActionsController::class, 'cancelDocument'])->middleware('rbac:documents.create')->name('documents.cancel');
     Route::get('/documents/{documentId}/print', [ProActionsController::class, 'printDocument'])->middleware('rbac:documents.view')->name('documents.print');
     Route::post('/documents/{documentId}/ewaybill', [ProActionsController::class, 'generateEwayBill'])->middleware('rbac:tax.manage')->name('documents.ewaybill');
+    Route::post('/eway-bills/{ewbId}/part-b', [ProActionsController::class, 'updateEwayBillVehicle'])->middleware('rbac:tax.manage')->name('ewaybills.part_b');
+    Route::post('/eway-bills/{ewbId}/cancel', [ProActionsController::class, 'cancelEwayBill'])->middleware('rbac:tax.manage')->name('ewaybills.cancel');
     Route::get('/tax/export/{type}', [ProActionsController::class, 'exportTaxReturn'])->middleware('rbac:tax.view')->name('tax.export');
     Route::post('/tax/gstr2b/import', [ProActionsController::class, 'importGstr2b'])->middleware('rbac:tax.manage')->name('tax.gstr2b.import');
     Route::post('/tax/gstr2b/reconcile', [ProActionsController::class, 'reconcileGstr2b'])->middleware('rbac:tax.manage')->name('tax.gstr2b.reconcile');
+    Route::post('/tax/gstr2b/{entryId}/toggle-itc', [ProActionsController::class, 'toggleGstr2bItc'])->middleware('rbac:tax.manage')->name('tax.gstr2b.toggle_itc');
     Route::post('/tax/tds/deduct', [ProActionsController::class, 'deductTds'])->middleware('rbac:tax.manage')->name('tax.tds.deduct');
     Route::post('/tax/tds/challan', [ProActionsController::class, 'payTdsChallan'])->middleware('rbac:tax.manage')->name('tax.tds.challan');
     Route::post('/bank/accounts', [ProActionsController::class, 'registerBankAccount'])->middleware('rbac:banking.manage')->name('bank.accounts.store');
     Route::post('/bank/statements/import', [ProActionsController::class, 'importBankStatement'])->middleware('rbac:banking.manage')->name('bank.statements.import');
     Route::post('/bank/lines/{lineId}/match', [ProActionsController::class, 'manualMatchBankLine'])->middleware('rbac:banking.manage')->name('bank.lines.match');
     Route::post('/bank/lines/{lineId}/unmatch', [ProActionsController::class, 'unmatchBankLine'])->middleware('rbac:banking.manage')->name('bank.lines.unmatch');
+    Route::post('/cheques/{chequeId}/deposit', [ProActionsController::class, 'depositCheque'])->middleware('rbac:banking.manage')->name('cheques.deposit');
     Route::post('/cheques/{chequeId}/bounce', [ProActionsController::class, 'bounceCheque'])->middleware('rbac:banking.manage')->name('cheques.bounce');
     Route::post('/fixed-assets/seed-categories', [ProActionsController::class, 'seedAssetCategories'])->middleware('rbac:assets.manage')->name('fixed_assets.seed_categories');
     Route::post('/fixed-assets/{assetId}/transfer', [ProActionsController::class, 'transferAsset'])->middleware('rbac:assets.manage')->name('fixed_assets.transfer');
@@ -155,6 +162,7 @@ Route::middleware(['auth', 'company.scope'])->group(function (): void {
     Route::post('/pro/erp/work-centres', [NextGenWebController::class, 'createWorkCentre'])->middleware('rbac:inventory.manage')->name('pro.erp.work_centres.store');
 
     Route::post('/organization/branches', [ProMasterAndOpsController::class, 'storeBranch'])->middleware('rbac:accounts.manage')->name('organization.branches.store');
+    Route::post('/organization/store-settings', [ProMasterAndOpsController::class, 'updateStoreSettings'])->middleware('rbac:accounts.manage')->name('organization.store_settings');
     Route::post('/organization/financial-years', [ProMasterAndOpsController::class, 'storeFinancialYear'])->middleware('rbac:accounts.manage')->name('organization.fys.store');
     Route::post('/organization/period-lock', [ProMasterAndOpsController::class, 'setPeriodLock'])->middleware('rbac:accounts.manage')->name('organization.period_lock');
     Route::post('/organization/financial-years/{fyId}/close', [ProMasterAndOpsController::class, 'closeFinancialYear'])->middleware('rbac:accounts.manage')->name('organization.fys.close');
@@ -185,6 +193,9 @@ Route::middleware(['auth', 'company.scope'])->group(function (): void {
     Route::post('/manufacturing/job-work/issue', [ProMasterAndOpsController::class, 'issueJobWork'])->middleware('rbac:inventory.manage')->name('manufacturing.job_work.issue');
     Route::post('/manufacturing/job-work/{orderId}/receive', [ProMasterAndOpsController::class, 'receiveJobWork'])->middleware('rbac:inventory.manage')->name('manufacturing.job_work.receive');
     Route::post('/pos/sessions/{sessionId}/close', [ProMasterAndOpsController::class, 'closePosSession'])->middleware('rbac:pos.operate')->name('pos.sessions.close');
+    Route::post('/pos/sessions/{sessionId}/drawer', [ProMasterAndOpsController::class, 'adjustPosDrawer'])->middleware('rbac:pos.operate')->name('pos.sessions.drawer');
+    Route::post('/pos/bills/{posInvoiceId}/return', [ProMasterAndOpsController::class, 'returnPosBill'])->middleware('rbac:pos.operate')->name('pos.bills.return');
+    Route::post('/pos/receive-purchase-order', [ProMasterAndOpsController::class, 'receivePosOrder'])->middleware('rbac:pos.operate')->name('pos.receive_order');
 
     Route::post('/tax/rate-slabs', [ProMasterAndOpsController::class, 'storeRateSlab'])->middleware('rbac:tax.manage')->name('tax.rate_slabs.store');
     Route::post('/tax/tds/lower-certificates', [ProMasterAndOpsController::class, 'storeLowerCertificate'])->middleware('rbac:tax.manage')->name('tax.tds.lower_certificates.store');

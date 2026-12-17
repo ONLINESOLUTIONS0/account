@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { Plus, Trash2 } from 'lucide-react';
 import { fmtINR } from '../../lib/format';
@@ -11,11 +11,15 @@ const CONVERSION_TARGETS: Record<string, string[]> = {
     SALES_ORDER: ['DELIVERY_CHALLAN', 'TAX_INVOICE'],
     DELIVERY_CHALLAN: ['TAX_INVOICE'],
     TAX_INVOICE: ['CREDIT_NOTE'],
+    EXPORT_INVOICE: ['CREDIT_NOTE'],
+    BILL_OF_SUPPLY: ['CREDIT_NOTE'],
     PURCHASE_REQ: ['PURCHASE_ORDER'],
     PURCHASE_ORDER: ['GRN', 'PURCHASE_BILL'],
     GRN: ['PURCHASE_BILL'],
     PURCHASE_BILL: ['DEBIT_NOTE'],
 };
+
+const POSTABLE_DOC_TYPES = ['TAX_INVOICE', 'EXPORT_INVOICE', 'BILL_OF_SUPPLY', 'PURCHASE_BILL', 'CREDIT_NOTE', 'DEBIT_NOTE'];
 
 export function PartiesPanel({
     companyId = 0,
@@ -282,15 +286,20 @@ export function DocumentsPanel({
     const [tab, setTab] = useState<'list' | 'create'>('list');
     const [docSearch, setDocSearch] = useState('');
     const [docTypeFilter, setDocTypeFilter] = useState('ALL');
+    const printIframeRef = useRef<HTMLIFrameElement>(null);
 
     const [docForm, setDocForm] = useState({
         doc_type: 'TAX_INVOICE',
         party_id: String(parties[0]?.id ?? ''),
         doc_date: defaultDate,
+        currency: 'INR',
+        exchange_rate: '86.50',
+        notes: '',
+        credit_override: false,
         post_immediately: true,
     });
-    const [lines, setLines] = useState([
-        { description: items[0]?.name ?? 'Consulting / Goods', quantity: '1', unit_price: '1000', gst_rate_pct: '18', hsn_sac: items[0]?.hsn_sac ?? '' },
+    const [lines, setLines] = useState<Array<{ item_id: string; godown_id: string; description: string; quantity: string; unit_price: string; gst_rate_pct: string; hsn_sac: string }>>([
+        { item_id: '', godown_id: '', description: items[0]?.name ?? 'Consulting / Goods', quantity: '1', unit_price: '1000', gst_rate_pct: '18', hsn_sac: items[0]?.hsn_sac ?? '' },
     ]);
     const [settleForm, setSettleForm] = useState({
         direction: 'RECEIPT',
@@ -316,9 +325,26 @@ export function DocumentsPanel({
         settlement_rate: '86.50',
         reference_no: '',
     });
+    const [editDoc, setEditDoc] = useState<any | null>(null);
+    const [editForm, setEditForm] = useState<{
+        doc_date: string;
+        notes: string;
+        lines: Array<{ item_id: string; description: string; hsn_sac: string; quantity: string; unit_price: string; gst_rate_pct: string }>;
+    }>({ doc_date: defaultDate, notes: '', lines: [] });
+    const [convertModal, setConvertModal] = useState<{
+        doc: any;
+        target_doc_type: string;
+        doc_date: string;
+        post_immediately: boolean;
+        line_quantities: Record<number, string>;
+    } | null>(null);
     const [printHtml, setPrintHtml] = useState<string | null>(null);
 
     const applyCatalogItem = (idx: number, itemId: string) => {
+        if (!itemId) {
+            setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, item_id: '' } : l)));
+            return;
+        }
         const it = items.find((x) => String(x.id) === itemId);
         if (!it) return;
         setLines((prev) =>
@@ -326,6 +352,7 @@ export function DocumentsPanel({
                 i === idx
                     ? {
                           ...l,
+                          item_id: itemId,
                           description: it.name,
                           unit_price: ((it.selling_price_minor ?? 0) / 100).toFixed(2),
                           gst_rate_pct: String((it.gst_rate_bps ?? 1800) / 100),
@@ -334,6 +361,39 @@ export function DocumentsPanel({
                     : l
             )
         );
+    };
+
+    const openEditModal = (d: any) => {
+        setEditDoc(d);
+        setEditForm({
+            doc_date: d.doc_date ?? defaultDate,
+            notes: d.notes ?? '',
+            lines: (d.lines ?? []).map((l: any) => ({
+                item_id: l.item_id ? String(l.item_id) : '',
+                description: l.description ?? '',
+                hsn_sac: l.hsn_sac ?? '',
+                quantity: String(Number(l.quantity ?? 1)),
+                unit_price: ((l.unit_price_minor ?? 0) / 100).toFixed(2),
+                gst_rate_pct: String((l.gst_rate_bps ?? 1800) / 100),
+            })),
+        });
+    };
+
+    const openConvertModal = (d: any, targetDocType: string) => {
+        const qtys: Record<number, string> = {};
+        for (const l of d.lines ?? []) {
+            const rem = Math.max(0, Number(l.quantity ?? 0) - Number(l.converted_quantity ?? 0));
+            if (rem > 0) {
+                qtys[l.id] = String(rem);
+            }
+        }
+        setConvertModal({
+            doc: d,
+            target_doc_type: targetDocType,
+            doc_date: defaultDate,
+            post_immediately: POSTABLE_DOC_TYPES.includes(targetDocType),
+            line_quantities: qtys,
+        });
     };
 
     const openPrint = async (docId: number) => {
@@ -393,8 +453,16 @@ export function DocumentsPanel({
                                     party_id: Number(docForm.party_id || parties[0]?.id),
                                     doc_type: docForm.doc_type,
                                     doc_date: docForm.doc_date,
+                                    currency: docForm.currency || 'INR',
+                                    exchange_rate: docForm.currency !== 'INR' && docForm.exchange_rate ? docForm.exchange_rate : undefined,
+                                    notes: docForm.notes || undefined,
+                                    credit_override: docForm.credit_override,
                                     post_immediately: docForm.post_immediately,
-                                    lines,
+                                    lines: lines.map((l) => ({
+                                        ...l,
+                                        item_id: l.item_id ? Number(l.item_id) : undefined,
+                                        godown_id: l.godown_id ? Number(l.godown_id) : undefined,
+                                    })),
                                 },
                                 { preserveScroll: true, onSuccess: () => setTab('list') }
                             );
@@ -452,7 +520,7 @@ export function DocumentsPanel({
                                     const rowTotal = rowTaxable * (1 + (Number(l.gst_rate_pct) || 0) / 100);
                                     return (
                                         <div key={idx} className="grid grid-cols-2 gap-1.5 pt-1 first:pt-0 sm:min-w-[680px] sm:grid-cols-12 sm:items-center">
-                                            <select aria-label="Catalog Item" onChange={(e) => applyCatalogItem(idx, e.target.value)} className={`${selectCls} col-span-2 sm:col-span-3`} defaultValue="">
+                                            <select aria-label="Catalog Item" value={l.item_id ?? ''} onChange={(e) => applyCatalogItem(idx, e.target.value)} className={`${selectCls} col-span-2 sm:col-span-3`}>
                                                 <option value="">Custom item...</option>
                                                 {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
                                             </select>
@@ -481,18 +549,38 @@ export function DocumentsPanel({
                             </div>
                         </div>
 
+                        <div className="grid gap-3 sm:grid-cols-4 text-xs">
+                            <ErpField label="Currency">
+                                <input maxLength={3} value={docForm.currency} onChange={(e) => setDocForm((p) => ({ ...p, currency: e.target.value.toUpperCase() }))} className={`${inputCls} font-mono uppercase`} />
+                            </ErpField>
+                            {docForm.currency !== 'INR' && (
+                                <ErpField label="FX Rate to INR">
+                                    <input type="number" step="0.0001" value={docForm.exchange_rate} onChange={(e) => setDocForm((p) => ({ ...p, exchange_rate: e.target.value }))} className={inputCls} />
+                                </ErpField>
+                            )}
+                            <ErpField label="Reference / Internal Notes" className={docForm.currency !== 'INR' ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                                <input placeholder="PO #, dispatch note, or terms" value={docForm.notes} onChange={(e) => setDocForm((p) => ({ ...p, notes: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                        </div>
+
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <button
                                 type="button"
-                                onClick={() => setLines((p) => [...p, { description: '', quantity: '1', unit_price: '0', gst_rate_pct: '18', hsn_sac: '' }])}
+                                onClick={() => setLines((p) => [...p, { item_id: '', godown_id: '', description: '', quantity: '1', unit_price: '0', gst_rate_pct: '18', hsn_sac: '' }])}
                                 className={btnOutlineCls}
                             >
                                 <Plus className="h-3.5 w-3.5" /> Add Line Item
                             </button>
-                            <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 cursor-pointer">
-                                <input type="checkbox" checked={docForm.post_immediately} onChange={(e) => setDocForm((p) => ({ ...p, post_immediately: e.target.checked }))} />
-                                <span>Post to General Ledger Immediately</span>
-                            </label>
+                            <div className="flex flex-wrap gap-2">
+                                <label className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-1.5 font-medium text-amber-900 cursor-pointer">
+                                    <input type="checkbox" checked={docForm.credit_override} onChange={(e) => setDocForm((p) => ({ ...p, credit_override: e.target.checked }))} />
+                                    <span>Credit Limit Override</span>
+                                </label>
+                                <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 cursor-pointer">
+                                    <input type="checkbox" checked={docForm.post_immediately} onChange={(e) => setDocForm((p) => ({ ...p, post_immediately: e.target.checked }))} />
+                                    <span>Post to General Ledger Immediately</span>
+                                </label>
+                            </div>
                         </div>
                     </form>
 
@@ -596,8 +684,8 @@ export function DocumentsPanel({
                                     className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                                 >
                                     <option value="ALL">All Doc Types</option>
-                                    {['QUOTE', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'TAX_INVOICE', 'PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'CREDIT_NOTE', 'DEBIT_NOTE'].map((t) => (
-                                        <option key={t} value={t}>{t.replace('_', ' ')}</option>
+                                    {['QUOTE', 'SALES_ORDER', 'DELIVERY_CHALLAN', 'TAX_INVOICE', 'EXPORT_INVOICE', 'BILL_OF_SUPPLY', 'PURCHASE_ORDER', 'GRN', 'PURCHASE_BILL', 'CREDIT_NOTE', 'DEBIT_NOTE'].map((t) => (
+                                        <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
                                     ))}
                                 </select>
                                 <button type="button" onClick={() => setTab('create')} className={btnEmeraldCls}>
@@ -623,21 +711,28 @@ export function DocumentsPanel({
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
                                     {filteredDocuments.map((d) => {
-                                    const nextTypes = CONVERSION_TARGETS[d.doc_type] ?? [];
+                                    const nextTypes = ['CONVERTED', 'CANCELLED'].includes(d.status) ? [] : (CONVERSION_TARGETS[d.doc_type] ?? []);
+                                    const statusTone = d.status === 'POSTED' || d.status === 'PAID'
+                                        ? 'emerald'
+                                        : d.status === 'CONVERTED'
+                                            ? 'indigo'
+                                            : d.status === 'CANCELLED'
+                                                ? 'rose'
+                                                : 'amber';
                                     return (
-                                        <tr key={d.id}>
-                                            <td className="py-1.5 font-mono font-semibold">{d.doc_no}</td>
-                                            <td>{d.doc_type}</td>
-                                            <td>{d.party?.name ?? '—'}</td>
-                                            <td>{d.doc_date}</td>
-                                            <td className="text-right font-mono">{fmtINR(d.grand_total_minor)}</td>
-                                            <td className="text-right font-mono text-amber-700">
+                                        <tr key={d.id} className="hover:bg-slate-50/70">
+                                            <td className="py-2 pr-3 font-mono font-semibold whitespace-nowrap">{d.doc_no}</td>
+                                            <td className="py-2 pr-3 whitespace-nowrap">{d.doc_type}</td>
+                                            <td className="py-2 pr-3">{d.party?.name ?? '—'}</td>
+                                            <td className="py-2 pr-3 whitespace-nowrap">{d.doc_date}</td>
+                                            <td className="py-2 pr-3 text-right font-mono tabular-nums">{fmtINR(d.grand_total_minor)}</td>
+                                            <td className="py-2 pr-3 text-right font-mono tabular-nums text-amber-700">
                                                 {fmtINR(Math.max(0, (d.grand_total_minor ?? 0) - (d.settled_minor ?? 0)))}
                                             </td>
-                                            <td>{d.status}</td>
-                                            <td className="text-right">
+                                            <td className="py-2 pr-3 whitespace-nowrap"><ErpBadge tone={statusTone}>{d.status}</ErpBadge></td>
+                                            <td className="py-2 text-right">
                                                 <div className="inline-flex flex-wrap justify-end gap-1">
-                                                    {d.status === 'DRAFT' && (
+                                                    {d.status === 'DRAFT' && POSTABLE_DOC_TYPES.includes(d.doc_type) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => router.post(`/documents/${d.id}/post`, { company_id: companyId }, { preserveScroll: true })}
@@ -646,23 +741,44 @@ export function DocumentsPanel({
                                                             Post
                                                         </button>
                                                     )}
+                                                    {d.status === 'PENDING_APPROVAL' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => router.post(`/documents/${d.id}/post`, { company_id: companyId, credit_override: true }, { preserveScroll: true })}
+                                                            className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-800 cursor-pointer"
+                                                        >
+                                                            Override &amp; Post
+                                                        </button>
+                                                    )}
+                                                    {['DRAFT', 'OPEN', 'PENDING_APPROVAL'].includes(d.status) && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditModal(d)}
+                                                                className="rounded bg-sky-100 px-2 py-0.5 font-semibold text-sky-800 cursor-pointer"
+                                                            >
+                                                                Edit
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => router.post(`/documents/${d.id}/cancel`, { reason: 'Cancelled in Pro Desk' }, { preserveScroll: true })}
+                                                                className="rounded bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 cursor-pointer"
+                                                            >
+                                                                Cancel
+                                                            </button>
+                                                        </>
+                                                    )}
                                                     {nextTypes.map((tgt) => (
                                                         <button
                                                             key={tgt}
                                                             type="button"
-                                                            onClick={() =>
-                                                                router.post(`/documents/${d.id}/convert`, {
-                                                                    company_id: companyId,
-                                                                    target_doc_type: tgt,
-                                                                    doc_date: defaultDate,
-                                                                }, { preserveScroll: true })
-                                                            }
+                                                            onClick={() => openConvertModal(d, tgt)}
                                                             className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700 cursor-pointer"
                                                         >
-                                                            → {tgt.replace('_', ' ')}
+                                                            → {tgt.replace(/_/g, ' ')}
                                                         </button>
                                                     ))}
-                                                    {['TAX_INVOICE', 'EXPORT_INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE'].includes(d.doc_type) && d.status !== 'DRAFT' && (
+                                                    {['TAX_INVOICE', 'EXPORT_INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE'].includes(d.doc_type) && !['DRAFT', 'CANCELLED', 'PENDING_APPROVAL'].includes(d.status) && (
                                                         <>
                                                             <button
                                                                 type="button"
@@ -720,7 +836,7 @@ export function DocumentsPanel({
                                                             </button>
                                                         </>
                                                     )}
-                                                    {d.status !== 'DRAFT' && bankAccounts.length > 0 && (
+                                                    {d.currency && d.currency !== 'INR' && ['POSTED', 'PARTIALLY_PAID'].includes(d.status) && bankAccounts.length > 0 && (
                                                         <button
                                                             type="button"
                                                             onClick={() => {
@@ -861,17 +977,122 @@ export function DocumentsPanel({
                 </div>
             )}
 
+            {editDoc && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(`/documents/${editDoc.id}/update`, {
+                                doc_date: editForm.doc_date,
+                                notes: editForm.notes,
+                                lines: editForm.lines.map((l) => ({
+                                    ...l,
+                                    item_id: l.item_id ? Number(l.item_id) : undefined,
+                                })),
+                            }, { preserveScroll: true, onSuccess: () => setEditDoc(null) });
+                        }}
+                        className="w-full max-w-2xl rounded-2xl bg-white p-5 space-y-3 shadow-2xl max-h-[90vh] overflow-y-auto"
+                    >
+                        <h3 className="text-sm font-bold text-slate-900">Edit Draft · {editDoc.doc_no} ({editDoc.doc_type})</h3>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Document Date" required>
+                                <input type="date" required value={editForm.doc_date} onChange={(e) => setEditForm((p) => ({ ...p, doc_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Notes">
+                                <input value={editForm.notes} onChange={(e) => setEditForm((p) => ({ ...p, notes: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                        </div>
+                        <div className="space-y-2 border-t pt-2">
+                            {editForm.lines.map((l, idx) => (
+                                <div key={idx} className="grid grid-cols-6 gap-1.5 items-center">
+                                    <input required placeholder="Description" value={l.description} onChange={(e) => setEditForm((p) => ({ ...p, lines: p.lines.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r)) }))} className={`${inputCls} col-span-2`} />
+                                    <input placeholder="HSN" value={l.hsn_sac} onChange={(e) => setEditForm((p) => ({ ...p, lines: p.lines.map((r, i) => (i === idx ? { ...r, hsn_sac: e.target.value } : r)) }))} className={inputCls} />
+                                    <input required type="number" step="0.01" value={l.quantity} onChange={(e) => setEditForm((p) => ({ ...p, lines: p.lines.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)) }))} className={inputCls} />
+                                    <input required type="number" step="0.01" value={l.unit_price} onChange={(e) => setEditForm((p) => ({ ...p, lines: p.lines.map((r, i) => (i === idx ? { ...r, unit_price: e.target.value } : r)) }))} className={inputCls} />
+                                    <div className="flex gap-1 items-center">
+                                        <input required type="number" step="0.1" value={l.gst_rate_pct} onChange={(e) => setEditForm((p) => ({ ...p, lines: p.lines.map((r, i) => (i === idx ? { ...r, gst_rate_pct: e.target.value } : r)) }))} className={inputCls} />
+                                        {editForm.lines.length > 1 && (
+                                            <button type="button" onClick={() => setEditForm((p) => ({ ...p, lines: p.lines.filter((_, i) => i !== idx) }))} className="text-rose-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setEditDoc(null)} className={btnOutlineCls}>Cancel</button>
+                            <button type="submit" className={btnIndigoCls}>Update Draft</button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {convertModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(`/documents/${convertModal.doc.id}/convert`, {
+                                company_id: companyId,
+                                target_doc_type: convertModal.target_doc_type,
+                                doc_date: convertModal.doc_date,
+                                post_immediately: convertModal.post_immediately,
+                                line_quantities: convertModal.line_quantities,
+                            }, { preserveScroll: true, onSuccess: () => setConvertModal(null) });
+                        }}
+                        className="w-full max-w-md rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+                    >
+                        <h3 className="text-sm font-bold text-slate-900">Convert {convertModal.doc.doc_no} → {convertModal.target_doc_type.replace(/_/g, ' ')}</h3>
+                        <ErpField label="New Document Date" required>
+                            <input type="date" required value={convertModal.doc_date} onChange={(e) => setConvertModal((p) => p ? { ...p, doc_date: e.target.value } : p)} className={inputCls} />
+                        </ErpField>
+                        {(convertModal.doc.lines ?? []).length > 0 && (
+                            <div className="space-y-1.5 max-h-48 overflow-auto border rounded-lg p-2 text-xs">
+                                <div className="font-semibold text-slate-600">Quantities to Convert (Partial or Full):</div>
+                                {(convertModal.doc.lines ?? []).map((l: any) => {
+                                    const rem = Math.max(0, Number(l.quantity ?? 0) - Number(l.converted_quantity ?? 0));
+                                    return (
+                                        <div key={l.id} className="flex items-center justify-between gap-2">
+                                            <span className="truncate flex-1">{l.description} (rem: {rem})</span>
+                                            <input
+                                                type="number"
+                                                step="0.01"
+                                                min="0"
+                                                max={rem}
+                                                disabled={rem <= 0}
+                                                value={convertModal.line_quantities[l.id] ?? '0'}
+                                                onChange={(e) => setConvertModal((p) => p ? { ...p, line_quantities: { ...p.line_quantities, [l.id]: e.target.value } } : p)}
+                                                className={`${inputCls} !w-24 text-right font-mono`}
+                                            />
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                        {POSTABLE_DOC_TYPES.includes(convertModal.target_doc_type) && (
+                            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                                <input type="checkbox" checked={convertModal.post_immediately} onChange={(e) => setConvertModal((p) => p ? { ...p, post_immediately: e.target.checked } : p)} />
+                                <span>Post converted document to GL immediately</span>
+                            </label>
+                        )}
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button type="button" onClick={() => setConvertModal(null)} className={btnOutlineCls}>Cancel</button>
+                            <button type="submit" className={btnEmeraldCls}>Convert Document</button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
             {printHtml && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
                     <div className="w-full max-w-3xl rounded-2xl bg-white p-4 space-y-3">
                         <div className="flex items-center justify-between border-b pb-2">
                             <span className="text-sm font-bold">Print Studio Document Preview</span>
                             <div className="flex gap-2">
-                                <button type="button" onClick={() => window.print()} className={btnDarkCls}>Print</button>
+                                <button type="button" onClick={() => printIframeRef.current?.contentWindow?.print()} className={btnDarkCls}>Print</button>
                                 <button type="button" onClick={() => setPrintHtml(null)} className="rounded bg-slate-100 px-3 py-1 text-xs cursor-pointer">Close</button>
                             </div>
                         </div>
-                        <iframe srcDoc={printHtml} className="h-96 w-full rounded border" title="Document Print Preview" />
+                        <iframe ref={printIframeRef} srcDoc={printHtml} className="h-96 w-full rounded border" title="Document Print Preview" />
                     </div>
                 </div>
             )}
@@ -906,6 +1127,13 @@ export function AgingPanel({
 
     return (
         <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500">Live Receivable &amp; Payable Bill-by-Bill Aging + MSME 43B(h)</span>
+                <div className="flex gap-2">
+                    <a href="/pro/reports/export/aging?party_type=CUSTOMER" className={btnOutlineCls}>Export AR CSV</a>
+                    <a href="/pro/reports/export/aging?party_type=VENDOR" className={btnOutlineCls}>Export AP CSV</a>
+                </div>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
                 <div className={cardCls}>
                     <div className="text-xs text-slate-500">AR Outstanding (Customers)</div>
@@ -963,8 +1191,10 @@ export function AgingPanel({
                     <div className="divide-y divide-slate-100 text-xs">
                         {salesmanRows.map((s: any, i: number) => (
                             <div key={i} className="flex justify-between py-1.5">
-                                <span className="font-semibold">{s.salesman_name ?? s.route_name ?? s.salesman}</span>
-                                <span className="font-mono">Billed: {fmtINR(s.billed_minor ?? s.total_billed_minor ?? 0)} · Due: {fmtINR(s.outstanding_minor ?? 0)}</span>
+                                <span className="font-semibold">{s.salesman_code ?? s.salesman_name ?? s.route_name ?? s.salesman}</span>
+                                <span className="font-mono">
+                                    Billed: {fmtINR(s.total_billed_minor ?? s.billed_minor ?? 0)} · Due: {fmtINR(s.outstanding_minor ?? Math.max(0, (s.total_billed_minor ?? s.billed_minor ?? 0) - (s.total_collected_minor ?? 0)))}
+                                </span>
                             </div>
                         ))}
                     </div>
@@ -1033,6 +1263,7 @@ export function InventoryPanel({
     const [itemForm, setItemForm] = useState({
         sku: '',
         name: '',
+        category: '',
         base_unit_id: String(units[0]?.id ?? ''),
         valuation_method: 'FIFO',
         selling_price: '',
@@ -1054,6 +1285,7 @@ export function InventoryPanel({
         movement_date: defaultDate,
         movement_type: 'OPENING',
         batch_no: '',
+        expiry_date: '',
     });
     const [pvForm, setPvForm] = useState({
         godown_id: String(godowns[0]?.id ?? ''),
@@ -1066,6 +1298,7 @@ export function InventoryPanel({
     const [convForm, setConvForm] = useState({
         from_unit_id: String(units[0]?.id ?? ''),
         to_unit_id: String(units[1]?.id ?? units[0]?.id ?? ''),
+        item_id: '',
         factor: '12',
     });
     const [godownForm, setGodownForm] = useState({ code: '', name: '', address: '', is_default: false });
@@ -1132,7 +1365,7 @@ export function InventoryPanel({
                                     e.preventDefault();
                                     router.post('/items', { company_id: companyId, ...itemForm, base_unit_id: Number(itemForm.base_unit_id || units[0]?.id) }, {
                                         preserveScroll: true,
-                                        onSuccess: () => setItemForm((p) => ({ ...p, sku: '', name: '', selling_price: '' })),
+                                        onSuccess: () => setItemForm((p) => ({ ...p, sku: '', name: '', category: '', selling_price: '' })),
                                     });
                                 }}
                                 className="space-y-3"
@@ -1143,6 +1376,9 @@ export function InventoryPanel({
                                     </ErpField>
                                     <ErpField label="Item Name" required className="lg:col-span-2">
                                         <input required placeholder="e.g. Premium Honey 500g" value={itemForm.name} onChange={(e) => setItemForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                                    </ErpField>
+                                    <ErpField label="Item Category">
+                                        <input placeholder="e.g. Beverages / Tablets / Wear" value={itemForm.category} onChange={(e) => setItemForm((p) => ({ ...p, category: e.target.value }))} className={inputCls} />
                                     </ErpField>
                                     <ErpField label="Base Unit" required>
                                         <select value={itemForm.base_unit_id || String(units[0]?.id ?? '')} onChange={(e) => setItemForm((p) => ({ ...p, base_unit_id: e.target.value }))} className={selectCls}>
@@ -1180,6 +1416,7 @@ export function InventoryPanel({
                         search={itemSearch}
                         onSearchChange={setItemSearch}
                         searchPlaceholder="Search SKU, item name..."
+                        actions={<a href="/pro/reports/export/stock" className={btnOutlineCls}>Export CSV</a>}
                     />
 
                     <div className={cardCls}>
@@ -1263,9 +1500,14 @@ export function InventoryPanel({
                                 <input type="date" required value={inwardForm.movement_date} onChange={(e) => setInwardForm((p) => ({ ...p, movement_date: e.target.value }))} className={inputCls} />
                             </ErpField>
                         </div>
-                        <ErpField label="Batch / Lot No">
-                            <input placeholder="Optional batch code" value={inwardForm.batch_no} onChange={(e) => setInwardForm((p) => ({ ...p, batch_no: e.target.value }))} className={inputCls} />
-                        </ErpField>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <ErpField label="Batch / Lot No">
+                                <input placeholder="Optional batch code" value={inwardForm.batch_no} onChange={(e) => setInwardForm((p) => ({ ...p, batch_no: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Batch Expiry Date">
+                                <input type="date" value={inwardForm.expiry_date} onChange={(e) => setInwardForm((p) => ({ ...p, expiry_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                        </div>
                         <button type="submit" disabled={items.length === 0 || godowns.length === 0} className={`${btnEmeraldCls} w-full`}>Record Stock Inward</button>
                     </form>
 
@@ -1363,15 +1605,21 @@ export function InventoryPanel({
                             <ErpField label="Unit Code" required>
                                 <input required placeholder="BOX" value={unitForm.code} onChange={(e) => setUnitForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
                             </ErpField>
-                            <ErpField label="Unit Name" required className="col-span-2">
+                            <ErpField label="Unit Name" required>
                                 <input required placeholder="Carton Box" value={unitForm.name} onChange={(e) => setUnitForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Decimals">
+                                <input type="number" min="0" max="6" value={unitForm.decimal_places} onChange={(e) => setUnitForm((p) => ({ ...p, decimal_places: e.target.value }))} className={inputCls} />
                             </ErpField>
                             <button type="submit" className={btnDarkCls}>Add Unit</button>
                         </form>
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                router.post('/inventory/unit-conversions', convForm, { preserveScroll: true });
+                                router.post('/inventory/unit-conversions', {
+                                    ...convForm,
+                                    item_id: convForm.item_id ? Number(convForm.item_id) : null,
+                                }, { preserveScroll: true });
                             }}
                             className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-3 items-end"
                         >
@@ -1389,6 +1637,12 @@ export function InventoryPanel({
                                 <input required placeholder="12" value={convForm.factor} onChange={(e) => setConvForm((p) => ({ ...p, factor: e.target.value }))} className={inputCls} />
                             </ErpField>
                             <button type="submit" disabled={units.length < 2} className={btnIndigoCls}>Link Ratio</button>
+                            <ErpField label="Scope to Item (Optional)" className="col-span-4">
+                                <select value={convForm.item_id} onChange={(e) => setConvForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
+                                    <option value="">Global (all items)</option>
+                                    {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
+                                </select>
+                            </ErpField>
                         </form>
                     </div>
 
@@ -1404,10 +1658,17 @@ export function InventoryPanel({
                             <ErpField label="Godown Code" required>
                                 <input required placeholder="GDN-2" value={godownForm.code} onChange={(e) => setGodownForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} className={inputCls} />
                             </ErpField>
-                            <ErpField label="Godown Name" required className="col-span-2">
+                            <ErpField label="Godown Name" required>
                                 <input required placeholder="Bhiwandi Hub" value={godownForm.name} onChange={(e) => setGodownForm((p) => ({ ...p, name: e.target.value }))} className={inputCls} />
                             </ErpField>
+                            <ErpField label="Address">
+                                <input placeholder="City / Warehouse" value={godownForm.address} onChange={(e) => setGodownForm((p) => ({ ...p, address: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <button type="submit" className={btnDarkCls}>Add Godown</button>
+                            <label className="col-span-4 flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                                <input type="checkbox" checked={godownForm.is_default} onChange={(e) => setGodownForm((p) => ({ ...p, is_default: e.target.checked }))} />
+                                <span>Set as default company godown</span>
+                            </label>
                         </form>
                         <form
                             onSubmit={(e) => {
@@ -1427,18 +1688,24 @@ export function InventoryPanel({
                                     <option value="RETAIL">RETAIL</option>
                                     <option value="WHOLESALE">WHOLESALE</option>
                                     <option value="DEALER">DEALER</option>
-                                    <option value="VIP">VIP</option>
+                                    <option value="CUSTOM">CUSTOM</option>
                                 </select>
                             </ErpField>
                             <ErpField label="Tier Rate (₹)" required>
                                 <input type="number" step="0.01" required value={plForm.unit_price} onChange={(e) => setPlForm((p) => ({ ...p, unit_price: e.target.value }))} className={inputCls} />
                             </ErpField>
-                            <ErpField label="Item" className="col-span-3">
+                            <ErpField label="Item" className="col-span-2">
                                 <select value={plForm.item_id} onChange={(e) => setPlForm((p) => ({ ...p, item_id: e.target.value }))} className={selectCls}>
                                     {items.map((it) => <option key={it.id} value={it.id}>{it.sku} · {it.name}</option>)}
                                 </select>
                             </ErpField>
-                            <button type="submit" disabled={items.length === 0} className={btnEmeraldCls}>Save Tier</button>
+                            <ErpField label="Min Qty">
+                                <input type="number" step="0.01" value={plForm.min_qty} onChange={(e) => setPlForm((p) => ({ ...p, min_qty: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Disc %">
+                                <input type="number" step="0.1" value={plForm.discount_pct} onChange={(e) => setPlForm((p) => ({ ...p, discount_pct: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <button type="submit" disabled={items.length === 0} className={`${btnEmeraldCls} col-span-4`}>Save Price Tier</button>
                         </form>
                     </div>
                 </div>
@@ -1552,6 +1819,13 @@ export function TaxPanel({
     const [imsJson, setImsJson] = useState('[{"supplier_gstin":"27AAACS1111A1Z1","invoice_no":"IMS-101","invoice_date":"2026-04-12","taxable_minor":100000,"tax_minor":18000}]');
 
     const unpaidTdsIds = (form26q?.deductees ?? []).filter((d: any) => d.status === 'DEDUCTED').map((d: any) => d.id);
+    const [selectedTdsIds, setSelectedTdsIds] = useState<number[]>(unpaidTdsIds);
+    const [ewbPartBModal, setEwbPartBModal] = useState<any | null>(null);
+    const [ewbPartBForm, setEwbPartBForm] = useState({ vehicle_no: '', transport_mode: 'ROAD', reason: 'Vehicle changed in transit' });
+    const [ewbCancelModal, setEwbCancelModal] = useState<any | null>(null);
+    const [ewbCancelReason, setEwbCancelReason] = useState('Order cancelled');
+    const activeTdsIds = selectedTdsIds.filter((id) => unpaidTdsIds.includes(id));
+    const effectiveTdsIds = activeTdsIds.length > 0 ? activeTdsIds : unpaidTdsIds;
 
     const submitGstr2b = (e: React.FormEvent) => {
         e.preventDefault();
@@ -1674,11 +1948,47 @@ export function TaxPanel({
                             <div className="font-bold text-slate-900">Composition Scheme Estimator (CMP-08)</div>
                             <div className="mt-2 space-y-1">
                                 <div>Turnover: <strong>{fmtINR(compositionTax?.turnover_minor ?? outTaxableMinor)}</strong></div>
-                                <div>Tax Payable: <strong>{fmtINR(compositionTax?.tax_payable_minor ?? compositionTax?.total_tax_minor ?? 0)}</strong></div>
+                                <div>Tax Payable: <strong>{fmtINR(compositionTax?.total_composition_tax_minor ?? compositionTax?.tax_payable_minor ?? compositionTax?.total_tax_minor ?? 0)}</strong></div>
                                 <div className="text-slate-500">Rate: {((compositionTax?.rate_bps ?? 100) / 100).toFixed(2)}%</div>
                             </div>
                         </div>
                     </div>
+
+                    {((gstr1?.b2b?.length ?? 0) > 0 || (gstr1?.b2cs?.length ?? 0) > 0 || (gstr1?.hsn?.data?.length ?? 0) > 0) && (
+                        <div className={`${cardCls} space-y-3 text-xs`}>
+                            <h2 className="text-sm font-bold text-slate-900">GSTR-1 Table Breakdown ({filters.return_period})</h2>
+                            <div className="grid gap-4 lg:grid-cols-2">
+                                <div>
+                                    <div className="mb-1 font-semibold text-slate-700">B2B Buyers ({gstr1?.b2b?.length ?? 0}) &amp; B2CS ({gstr1?.b2cs?.length ?? 0})</div>
+                                    <div className="max-h-36 overflow-auto divide-y divide-slate-100">
+                                        {(gstr1?.b2b ?? []).map((b: any, i: number) => (
+                                            <div key={`b2b-${i}`} className="flex justify-between py-1">
+                                                <span className="font-mono">{b.ctin} ({b.inv?.length ?? 0} inv)</span>
+                                                <span className="font-mono">{fmtINR((b.inv ?? []).reduce((s: number, iv: any) => s + Math.round(Number(iv.val ?? 0) * 100), 0))}</span>
+                                            </div>
+                                        ))}
+                                        {(gstr1?.b2cs ?? []).map((b: any, i: number) => (
+                                            <div key={`b2cs-${i}`} className="flex justify-between py-1 text-slate-600">
+                                                <span>B2CS POS {b.pos} ({b.rt}%)</span>
+                                                <span className="font-mono">Taxable ₹{Number(b.txval ?? 0).toFixed(2)}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="mb-1 font-semibold text-slate-700">HSN Summary ({gstr1?.hsn?.data?.length ?? 0})</div>
+                                    <div className="max-h-36 overflow-auto divide-y divide-slate-100">
+                                        {(gstr1?.hsn?.data ?? []).map((h: any, i: number) => (
+                                            <div key={`hsn-${i}`} className="flex justify-between py-1">
+                                                <span className="font-mono">{h.hsn_sc} (Qty {h.qty})</span>
+                                                <span className="font-mono">Taxable ₹{Number(h.txval ?? 0).toFixed(2)}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {companyId > 0 && (
                         <div className={`${cardCls} space-y-4`}>
@@ -1733,9 +2043,18 @@ export function TaxPanel({
                             </form>
                             <div className="max-h-44 overflow-auto divide-y divide-slate-100 text-xs">
                                 {gstr2bEntries.map((g: any) => (
-                                    <div key={g.id} className="flex justify-between py-1.5">
-                                        <span><strong>{g.invoice_no}</strong> ({g.supplier_gstin})</span>
-                                        <ErpBadge tone={g.recon_status === 'MATCHED' ? 'emerald' : 'amber'}>{g.recon_status}</ErpBadge>
+                                    <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                                        <span><strong>{g.invoice_no}</strong> ({g.supplier_gstin}) · {fmtINR(g.taxable_minor ?? 0)}</span>
+                                        <div className="flex items-center gap-1.5">
+                                            <ErpBadge tone={g.recon_status === 'MATCHED' ? 'emerald' : 'amber'}>{g.recon_status}</ErpBadge>
+                                            <button
+                                                type="button"
+                                                onClick={() => router.post(`/tax/gstr2b/${g.id}/toggle-itc`, {}, { preserveScroll: true })}
+                                                className={`rounded px-2 py-0.5 font-semibold cursor-pointer ${g.itc_eligible ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}
+                                            >
+                                                {g.itc_eligible ? 'ITC Eligible' : 'Ineligible'}
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                                 {gstr2bEntries.length === 0 && <p className="py-4 text-center text-slate-400">No GSTR-2B records imported for this period.</p>}
@@ -1805,9 +2124,35 @@ export function TaxPanel({
                                 </div>
                             ))}
                             {ewayBills.map((ewb) => (
-                                <div key={`ewb-${ewb.id}`} className="flex justify-between py-1.5">
-                                    <span className="font-mono font-semibold">EWB {ewb.ewb_no} · {ewb.vehicle_no}</span>
-                                    <span className="text-slate-500">{ewb.distance_km} km</span>
+                                <div key={`ewb-${ewb.id}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                                    <div>
+                                        <span className="font-mono font-semibold">EWB {ewb.ewb_no} · {ewb.vehicle_no}</span>
+                                        <span className="ml-2 text-slate-500">{ewb.distance_km} km · {ewb.status}</span>
+                                    </div>
+                                    {ewb.status !== 'CANCELLED' && (
+                                        <div className="flex gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEwbPartBModal(ewb);
+                                                    setEwbPartBForm({ vehicle_no: ewb.vehicle_no ?? '', transport_mode: ewb.transport_mode ?? 'ROAD', reason: 'Part-B Vehicle Update' });
+                                                }}
+                                                className="rounded bg-sky-50 px-2 py-0.5 font-semibold text-sky-700 cursor-pointer"
+                                            >
+                                                Part-B
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEwbCancelModal(ewb);
+                                                    setEwbCancelReason('Order cancelled');
+                                                }}
+                                                className="rounded bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 cursor-pointer"
+                                            >
+                                                Cancel EWB
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             ))}
                         </div>
@@ -1815,10 +2160,66 @@ export function TaxPanel({
                 </div>
             )}
 
+            {ewbPartBModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(`/eway-bills/${ewbPartBModal.id}/part-b`, ewbPartBForm, { preserveScroll: true, onSuccess: () => setEwbPartBModal(null) });
+                        }}
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+                    >
+                        <h3 className="text-sm font-bold text-slate-900">Update EWB Part-B · {ewbPartBModal.ewb_no}</h3>
+                        <ErpField label="New Vehicle No" required>
+                            <input required value={ewbPartBForm.vehicle_no} onChange={(e) => setEwbPartBForm((p) => ({ ...p, vehicle_no: e.target.value.toUpperCase() }))} className={inputCls} />
+                        </ErpField>
+                        <ErpField label="Transport Mode">
+                            <select value={ewbPartBForm.transport_mode} onChange={(e) => setEwbPartBForm((p) => ({ ...p, transport_mode: e.target.value }))} className={selectCls}>
+                                <option value="ROAD">ROAD</option>
+                                <option value="RAIL">RAIL</option>
+                                <option value="AIR">AIR</option>
+                                <option value="SHIP">SHIP</option>
+                            </select>
+                        </ErpField>
+                        <ErpField label="Reason">
+                            <input value={ewbPartBForm.reason} onChange={(e) => setEwbPartBForm((p) => ({ ...p, reason: e.target.value }))} className={inputCls} />
+                        </ErpField>
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setEwbPartBModal(null)} className={btnOutlineCls}>Cancel</button>
+                            <button type="submit" className={btnIndigoCls}>Save Part-B</button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {ewbCancelModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(`/eway-bills/${ewbCancelModal.id}/cancel`, { reason: ewbCancelReason }, { preserveScroll: true, onSuccess: () => setEwbCancelModal(null) });
+                        }}
+                        className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+                    >
+                        <h3 className="text-sm font-bold text-slate-900">Cancel E-Way Bill · {ewbCancelModal.ewb_no}</h3>
+                        <ErpField label="Cancellation Reason" required>
+                            <input required value={ewbCancelReason} onChange={(e) => setEwbCancelReason(e.target.value)} className={inputCls} />
+                        </ErpField>
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setEwbCancelModal(null)} className={btnOutlineCls}>Back</button>
+                            <button type="submit" className={btnRoseCls}>Confirm Cancel</button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
             {tab === 'tds' && (
                 <div className="grid gap-4 lg:grid-cols-2">
                     <div className={`${cardCls} space-y-3`}>
-                        <h2 className="text-sm font-bold text-slate-900">TDS Deduction &amp; ITNS 281 Challan ({filters.quarter})</h2>
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-sm font-bold text-slate-900">TDS Deduction &amp; ITNS 281 Challan ({filters.quarter})</h2>
+                            <a href={`/pro/reports/export/form26q?quarter=${filters.quarter}`} className={btnOutlineCls}>Export 26Q CSV</a>
+                        </div>
                         <div className="text-xs text-slate-600">
                             Form 26Q Deducted: <strong>{fmtINR(form26q?.total_tds_deducted_minor ?? 0)}</strong> · Clause 44 Expense: <strong>{fmtINR(clause44?.total_expenditure_minor ?? 0)}</strong>
                         </div>
@@ -1833,7 +2234,7 @@ export function TaxPanel({
                                     party_id: Number(tdsForm.party_id || parties[0]?.id),
                                 }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-2 items-end"
+                            className="grid grid-cols-5 gap-2 items-end"
                         >
                             <ErpField label="Deductee Party">
                                 <select value={tdsForm.party_id || String(parties[0]?.id ?? '')} onChange={(e) => setTdsForm((p) => ({ ...p, party_id: e.target.value }))} className={selectCls}>
@@ -1846,7 +2247,10 @@ export function TaxPanel({
                             <ErpField label="Gross (₹)">
                                 <input type="number" step="0.01" required value={tdsForm.gross_amount} onChange={(e) => setTdsForm((p) => ({ ...p, gross_amount: e.target.value }))} className={inputCls} />
                             </ErpField>
-                            <button type="submit" className={btnDarkCls}>Deduct TDS</button>
+                            <ErpField label="Date">
+                                <input type="date" required value={tdsForm.deduction_date} onChange={(e) => setTdsForm((p) => ({ ...p, deduction_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <button type="submit" disabled={parties.length === 0} className={btnDarkCls}>Deduct TDS</button>
                         </form>
                         <form
                             onSubmit={(e) => {
@@ -1857,10 +2261,10 @@ export function TaxPanel({
                                     financial_year_id: fyId,
                                     ...challanForm,
                                     bank_account_id: Number(challanForm.bank_account_id || bankAccounts[0]?.id),
-                                    tds_entry_ids: unpaidTdsIds,
+                                    tds_entry_ids: effectiveTdsIds,
                                 }, { preserveScroll: true });
                             }}
-                            className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-3 items-end"
+                            className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 items-end"
                         >
                             <ErpField label="Challan No">
                                 <input required value={challanForm.challan_no} onChange={(e) => setChallanForm((p) => ({ ...p, challan_no: e.target.value }))} className={inputCls} />
@@ -1868,22 +2272,45 @@ export function TaxPanel({
                             <ErpField label="BSR Code">
                                 <input required value={challanForm.bsr_code} onChange={(e) => setChallanForm((p) => ({ ...p, bsr_code: e.target.value }))} className={inputCls} />
                             </ErpField>
+                            <ErpField label="Section Code">
+                                <input required value={challanForm.section_code} onChange={(e) => setChallanForm((p) => ({ ...p, section_code: e.target.value }))} className={inputCls} />
+                            </ErpField>
+                            <ErpField label="Payment Date">
+                                <input type="date" required value={challanForm.payment_date} onChange={(e) => setChallanForm((p) => ({ ...p, payment_date: e.target.value }))} className={inputCls} />
+                            </ErpField>
                             <ErpField label="Bank Account">
                                 <select value={challanForm.bank_account_id} onChange={(e) => setChallanForm((p) => ({ ...p, bank_account_id: e.target.value }))} className={selectCls}>
                                     {bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.bank_name}</option>)}
                                 </select>
                             </ErpField>
-                            <button type="submit" disabled={unpaidTdsIds.length === 0 || bankAccounts.length === 0} className={btnAmberCls}>
-                                Pay 281 ({unpaidTdsIds.length})
+                            <button type="submit" disabled={effectiveTdsIds.length === 0 || bankAccounts.length === 0} className={btnAmberCls}>
+                                Pay 281 ({effectiveTdsIds.length})
                             </button>
                         </form>
                         <div className="max-h-36 overflow-auto divide-y divide-slate-100 text-xs">
-                            {(form26q?.deductees ?? []).map((d: any) => (
-                                <div key={d.id} className="flex justify-between py-1">
-                                    <span>{d.section_code} · {d.deductee_name}</span>
-                                    <span className="font-mono">{fmtINR(d.tax_minor)} ({d.status})</span>
-                                </div>
-                            ))}
+                            {(form26q?.deductees ?? []).map((d: any) => {
+                                const isDeducted = d.status === 'DEDUCTED';
+                                const checked = isDeducted && effectiveTdsIds.includes(d.id);
+                                return (
+                                    <label key={d.id} className="flex items-center justify-between py-1 cursor-pointer">
+                                        <span className="flex items-center gap-1.5">
+                                            {isDeducted && (
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() =>
+                                                        setSelectedTdsIds((prev) =>
+                                                            prev.includes(d.id) ? prev.filter((id) => id !== d.id) : [...prev, d.id]
+                                                        )
+                                                    }
+                                                />
+                                            )}
+                                            <span>{d.section_code} · {d.deductee_name} ({d.deduction_date})</span>
+                                        </span>
+                                        <span className="font-mono">{fmtINR(d.tax_minor)} ({d.status})</span>
+                                    </label>
+                                );
+                            })}
                         </div>
                     </div>
 

@@ -24,6 +24,7 @@ use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\Company;
 use App\Domains\Organization\Models\FinancialYear;
 use App\Domains\Organization\Services\OrganizationService;
+use App\Domains\Organization\Support\BusinessCategories;
 use App\Domains\Parties\Services\InterestService;
 use App\Domains\Parties\Services\RecurringAndPortalService;
 use App\Domains\Payroll\Services\PayrollRunService;
@@ -658,27 +659,31 @@ final class ProMasterAndOpsController extends Controller
         $data = $request->validate([
             'code' => ['required', 'string', 'max:32'],
             'name' => ['required', 'string', 'max:150'],
-            'tier' => ['required', 'in:RETAIL,WHOLESALE,DEALER,VIP'],
+            'tier' => ['required', 'in:RETAIL,WHOLESALE,DEALER,CUSTOM'],
             'item_id' => ['required', 'integer'],
             'unit_price' => ['required', 'string'],
             'min_qty' => ['nullable', 'numeric', 'gt:0'],
             'discount_pct' => ['nullable', 'numeric', 'min:0', 'max:90'],
         ]);
 
-        $pl = $pricing->createPriceList(
-            companyId: $company->id,
-            code: $data['code'],
-            name: $data['name'],
-            tier: $data['tier'],
-            entries: [[
-                'item_id' => (int) $data['item_id'],
-                'min_qty' => (string) ($data['min_qty'] ?? '1'),
-                'unit_price_minor' => Money::toMinor($data['unit_price']),
-                'discount_bps' => (int) round((float) ($data['discount_pct'] ?? 0) * 100),
-            ]],
-        );
+        try {
+            $pl = $pricing->createPriceList(
+                companyId: $company->id,
+                code: $data['code'],
+                name: $data['name'],
+                tier: $data['tier'],
+                entries: [[
+                    'item_id' => (int) $data['item_id'],
+                    'min_qty' => (string) ($data['min_qty'] ?? '1'),
+                    'unit_price_minor' => Money::toMinor($data['unit_price']),
+                    'discount_bps' => (int) round((float) ($data['discount_pct'] ?? 0) * 100),
+                ]],
+            );
 
-        return back()->with('flash', "Price list {$pl->code} created.");
+            return back()->with('flash', "Price list {$pl->code} created.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['inventory' => $e->getMessage()]);
+        }
     }
 
     public function storeBom(Request $request, TenantContext $ctx, ManufacturingAndJobWorkService $mfg): RedirectResponse
@@ -818,8 +823,165 @@ final class ProMasterAndOpsController extends Controller
 
         try {
             $closed = $pos->closeSession($company->id, $sessionId, Money::toMinor($data['counted_cash']));
+            $showTotals = (bool) ($company->resolvedPosSettings()['show_shift_totals_on_pos'] ?? false);
 
-            return back()->with('flash', "Closed POS shift {$closed->counter_code}.");
+            return back()->with(
+                'flash',
+                $showTotals
+                    ? "Closed POS shift {$closed->counter_code} (Variance: ".Money::formatIndian((int) $closed->cash_variance_minor).').'
+                    : "Closed POS shift {$closed->counter_code} cleanly."
+            );
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['pos' => $e->getMessage()]);
+        }
+    }
+
+    public function adjustPosDrawer(Request $request, int $sessionId, TenantContext $ctx, PricingAndPosService $pos): RedirectResponse
+    {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+
+        $data = $request->validate([
+            'direction' => ['required', 'in:IN,OUT'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        try {
+            $session = $pos->adjustDrawerCash(
+                companyId: $company->id,
+                sessionId: $sessionId,
+                direction: $data['direction'],
+                amountMinor: Money::toMinor((string) $data['amount']),
+                reason: $data['reason'] ?? 'Counter Cash Adjustment',
+                actor: $this->actorEmail($request),
+            );
+            $showTotals = (bool) ($company->resolvedPosSettings()['show_shift_totals_on_pos'] ?? false);
+
+            return back()->with(
+                'flash',
+                $showTotals
+                    ? "Drawer {$data['direction']} recorded ({$session->counter_code} Expected: ".Money::formatIndian((int) $session->expected_cash_minor).').'
+                    : "Drawer {$data['direction']} entry saved ({$session->counter_code})."
+            );
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['pos' => $e->getMessage()]);
+        }
+    }
+
+    public function receivePosOrder(Request $request, TenantContext $ctx, PricingAndPosService $pos): RedirectResponse
+    {
+        ['company' => $company, 'branch' => $branch] = $this->resolveContext($request, $ctx);
+
+        $data = $request->validate([
+            'pos_session_id' => ['required', 'integer'],
+            'purchase_order_id' => ['nullable', 'integer'],
+            'godown_id' => ['nullable', 'integer'],
+            'supplier_id' => ['nullable', 'integer'],
+            'challan_no' => ['nullable', 'string', 'max:80'],
+            'receive_date' => ['required', 'date_format:Y-m-d'],
+            'lines' => ['required', 'array', 'min:1'],
+            'lines.*.source_line_id' => ['nullable', 'integer'],
+            'lines.*.item_id' => ['nullable', 'integer'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.batch_no' => ['nullable', 'string', 'max:64'],
+            'lines.*.expiry_date' => ['nullable', 'date_format:Y-m-d'],
+            'lines.*.serial_nos' => ['nullable', 'array'],
+            'lines.*.serial_nos.*' => ['string', 'max:64'],
+        ]);
+
+        try {
+            $godownId = ! empty($data['godown_id'])
+                ? (int) $data['godown_id']
+                : (int) \App\Domains\Inventory\Models\Godown::query()
+                    ->where('company_id', $company->id)
+                    ->where('branch_id', $branch->id)
+                    ->orderByDesc('is_default')
+                    ->value('id');
+
+            if (! $godownId) {
+                $godownId = (int) \App\Domains\Inventory\Models\Godown::query()
+                    ->where('company_id', $company->id)
+                    ->orderByDesc('is_default')
+                    ->value('id');
+            }
+
+            $res = $pos->receivePurchaseOrderAtPos(
+                companyId: $company->id,
+                sessionId: (int) $data['pos_session_id'],
+                purchaseOrderId: ! empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null,
+                godownId: $godownId,
+                receiveDate: $data['receive_date'],
+                lines: $data['lines'],
+                supplierId: ! empty($data['supplier_id']) ? (int) $data['supplier_id'] : null,
+                challanNo: $data['challan_no'] ?? null,
+                actor: $this->actorEmail($request),
+            );
+
+            $label = $res['grn']
+                ? "Received {$res['received_lines']} item(s) against PO {$res['po']?->doc_no} (GRN {$res['grn']->doc_no})."
+                : "Received {$res['received_lines']} stock item(s) at POS counter.";
+
+            return back()->with('flash', $label);
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['pos' => $e->getMessage()]);
+        }
+    }
+
+    public function updateStoreSettings(Request $request, TenantContext $ctx, OrganizationService $org): RedirectResponse
+    {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+
+        $data = $request->validate([
+            'business_category' => ['required', 'in:'.implode(',', BusinessCategories::CODES)],
+            'show_shift_totals_on_pos' => ['nullable', 'boolean'],
+            'allow_pos_returns' => ['nullable', 'boolean'],
+            'allow_item_discount' => ['nullable', 'boolean'],
+            'allow_global_discount' => ['nullable', 'boolean'],
+            'pos_mode' => ['nullable', 'in:SALE_ONLY,SALE_AND_RECEIVE'],
+        ]);
+
+        try {
+            $updated = $org->updateStoreSettings(
+                companyId: $company->id,
+                businessCategory: $data['business_category'],
+                posSettings: [
+                    'show_shift_totals_on_pos' => (bool) ($data['show_shift_totals_on_pos'] ?? false),
+                    'allow_pos_returns' => (bool) ($data['allow_pos_returns'] ?? false),
+                    'allow_item_discount' => (bool) ($data['allow_item_discount'] ?? true),
+                    'allow_global_discount' => (bool) ($data['allow_global_discount'] ?? false),
+                    'pos_mode' => $data['pos_mode'] ?? 'SALE_AND_RECEIVE',
+                ],
+                actor: $this->actorEmail($request),
+            );
+
+            $meta = BusinessCategories::catalog()[$updated->resolvedBusinessCategory()] ?? null;
+            $label = $meta['label'] ?? $updated->resolvedBusinessCategory();
+
+            return back()->with('flash', "Updated store category to {$label} & synced POS/Dashboard settings.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['settings' => $e->getMessage()]);
+        }
+    }
+
+    public function returnPosBill(Request $request, int $posInvoiceId, TenantContext $ctx, PricingAndPosService $pos): RedirectResponse
+    {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+
+        $data = $request->validate([
+            'return_date' => ['nullable', 'date_format:Y-m-d'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        try {
+            $returned = $pos->returnPosBill(
+                companyId: $company->id,
+                posInvoiceId: $posInvoiceId,
+                returnDate: $data['return_date'] ?? date('Y-m-d'),
+                reason: $data['reason'] ?? 'Customer Return at POS',
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Returned POS Bill {$returned->receipt_no} & restored inventory.");
         } catch (AccountingException|\Throwable $e) {
             return back()->withErrors(['pos' => $e->getMessage()]);
         }
@@ -1023,25 +1185,34 @@ final class ProMasterAndOpsController extends Controller
             'it_act_rate_bps' => ['required', 'integer', 'min:0', 'max:10000'],
         ]);
 
-        $cat = $fa->createCategory($company->id, [
-            'code' => $data['code'],
-            'name' => $data['name'],
-            'default_book_method' => $data['book_method'],
-            'default_book_useful_life_months' => (int) $data['useful_life_months'],
-            'default_book_rate_bps' => (int) $data['book_rate_bps'],
-            'it_act_block_name' => $data['it_act_block_name'],
-            'default_it_act_rate_bps' => (int) $data['it_act_rate_bps'],
-        ]);
+        try {
+            $cat = $fa->createCategory($company->id, [
+                'code' => $data['code'],
+                'name' => $data['name'],
+                'default_book_method' => $data['book_method'],
+                'default_book_useful_life_months' => (int) $data['useful_life_months'],
+                'default_book_rate_bps' => (int) $data['book_rate_bps'],
+                'it_act_block_name' => $data['it_act_block_name'],
+                'default_it_act_rate_bps' => (int) $data['it_act_rate_bps'],
+            ]);
 
-        return back()->with('flash', "Created asset category {$cat->name}.");
+            return back()->with('flash', "Created asset category {$cat->name}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['assets' => $e->getMessage()]);
+        }
     }
 
     public function runItDepreciation(Request $request, TenantContext $ctx, DepreciationService $dep): RedirectResponse
     {
         ['company' => $company, 'fy' => $fy] = $this->resolveContext($request, $ctx);
-        $res = $dep->runIncomeTaxDepreciationSchedule($company->id, $fy->id, $this->actorEmail($request));
 
-        return back()->with('flash', 'IT Act WDV schedule refreshed: INR '.Money::fromMinor((int) ($res['total_it_act_depreciation_minor'] ?? 0)));
+        try {
+            $res = $dep->runIncomeTaxDepreciationSchedule($company->id, $fy->id, $this->actorEmail($request));
+
+            return back()->with('flash', 'IT Act WDV schedule refreshed: INR '.Money::fromMinor((int) ($res['total_it_act_depreciation_minor'] ?? 0)));
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['assets' => $e->getMessage()]);
+        }
     }
 
     public function impairAsset(Request $request, int $assetId, TenantContext $ctx, FixedAssetService $fa): RedirectResponse

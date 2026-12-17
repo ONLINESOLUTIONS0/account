@@ -10,6 +10,8 @@ use App\Domains\Organization\Models\CompanyUser;
 use App\Domains\Organization\Services\TenantDatabaseManager;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -61,10 +63,21 @@ final class TenantScopeMiddleware
             }
         }
 
-        $this->tenantDb->configureIsolatedConnection($company);
+        $prevDefault = DB::getDefaultConnection();
+        $targetConn = $this->tenantDb->configureIsolatedConnection($company);
         $request->attributes->set('active_company_id', $companyId);
 
-        return $next($request);
+        if ($targetConn !== $prevDefault) {
+            DB::setDefaultConnection($targetConn);
+        }
+
+        try {
+            return $next($request);
+        } finally {
+            if ($targetConn !== $prevDefault) {
+                DB::setDefaultConnection($prevDefault);
+            }
+        }
     }
 
     private function resolveCompanyId(Request $request, int $userId, bool $isSuperAdmin): ?int
@@ -103,6 +116,15 @@ final class TenantScopeMiddleware
 
     private function deny(Request $request, int $status, string $message): Response
     {
+        Log::channel('cert_in_siem')->warning('security.tenant_denied', [
+            'ist_timestamp' => now('Asia/Kolkata')->toIso8601String(),
+            'status' => $status,
+            'path' => $request->path(),
+            'ip' => $request->ip(),
+            'user_id' => $request->user()?->id,
+            'reason' => $message,
+        ]);
+
         if ($request->is('api/*') || $request->expectsJson()) {
             return response()->json(['error' => $message], $status);
         }

@@ -16,9 +16,12 @@ use App\Domains\Governance\Models\DatabaseBackup;
 use App\Domains\Governance\Services\IntegrationBackupMigrationService;
 use App\Domains\Governance\Services\RbacAndApprovalService;
 use App\Domains\Governance\Services\UdfAttachmentPrintService;
+use App\Domains\Inventory\Models\Godown;
+use App\Domains\Inventory\Services\InventoryService;
 use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\Company;
 use App\Domains\Organization\Models\FinancialYear;
+use App\Domains\Parties\Services\BillSettlementService;
 use App\Domains\Parties\Services\CommercialPipelineService;
 use App\Domains\Parties\Services\PartyService;
 use App\Domains\Payroll\Services\PayrollRunService;
@@ -32,7 +35,9 @@ use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Handles Pro Mode ERP web-session actions across Reports, Documents, Parties,
@@ -85,15 +90,22 @@ final class ProActionsController extends Controller
         int $documentId,
         TenantContext $ctx,
         CommercialPipelineService $pipeline,
+        RbacAndApprovalService $rbac,
     ): RedirectResponse {
-        ['company' => $company] = $this->resolveContext($request, $ctx);
+        ['company' => $company, 'branch' => $branch] = $this->resolveContext($request, $ctx);
+        $actor = $this->actorEmail($request);
+        $overrideRequested = $request->boolean('credit_override') || $request->filled('credit_override_by');
 
         try {
+            if ($overrideRequested && ! $request->user()?->is_super_admin) {
+                $rbac->assertAuthorized($company->id, $actor, 'parties.override_credit', $branch->id);
+            }
+
             $doc = $pipeline->postDocument(
                 companyId: $company->id,
                 documentId: $documentId,
-                creditOverrideBy: $request->input('credit_override_by') ? (string) $request->input('credit_override_by') : null,
-                actor: $this->actorEmail($request),
+                creditOverrideBy: $overrideRequested ? $actor : null,
+                actor: $actor,
             );
 
             return back()->with('flash', "Posted {$doc->doc_no} to GL.");
@@ -107,7 +119,7 @@ final class ProActionsController extends Controller
         int $documentId,
         TenantContext $ctx,
         UdfAttachmentPrintService $uap,
-    ): JsonResponse {
+    ): JsonResponse|Response {
         ['company' => $company] = $this->resolveContext($request, $ctx);
 
         $rendered = $uap->renderCommercialDocumentPrint(
@@ -116,7 +128,11 @@ final class ProActionsController extends Controller
             templateCode: $request->query('template_code') ? (string) $request->query('template_code') : null,
         );
 
-        return response()->json(['data' => $rendered]);
+        if ($request->wantsJson() || $request->query('format') === 'json') {
+            return response()->json(['data' => $rendered]);
+        }
+
+        return response((string) ($rendered['html'] ?? ''), 200, ['Content-Type' => 'text/html; charset=UTF-8']);
     }
 
     public function generateEwayBill(
@@ -236,7 +252,7 @@ final class ProActionsController extends Controller
                 fromDate: $data['from_date'],
                 toDate: $data['to_date'],
             );
-            $matched = $res['matched_count'] ?? count($res['matched'] ?? []);
+            $matched = (int) ($res['summary']['matched'] ?? $res['matched_count'] ?? 0);
 
             return back()->with('flash', "GSTR-2B reconciliation complete ({$matched} matched).");
         } catch (AccountingException|\Throwable $e) {
@@ -332,7 +348,7 @@ final class ProActionsController extends Controller
             'account_number' => ['required', 'string', 'max:48'],
             'ifsc_code' => ['nullable', 'string', 'max:20'],
             'account_id' => ['nullable', 'integer'],
-            'account_type' => ['required', 'in:CURRENT,SAVINGS,CC_OD'],
+            'account_type' => ['required', 'in:CURRENT,SAVINGS,CC_OD,ESCROW'],
             'upi_vpa' => ['nullable', 'string', 'max:120'],
         ]);
 
@@ -739,5 +755,341 @@ final class ProActionsController extends Controller
         abort_unless(file_exists($backup->file_path), 404, 'Backup file not found.');
 
         return response()->download($backup->file_path, basename($backup->file_path));
+    }
+
+    public function updateDraftDocument(
+        Request $request,
+        int $documentId,
+        TenantContext $ctx,
+        CommercialPipelineService $pipeline,
+    ): RedirectResponse {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+
+        $data = $request->validate([
+            'doc_date' => ['required', 'date_format:Y-m-d'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'lines' => ['required', 'array', 'min:1'],
+            'lines.*.item_id' => ['nullable', 'integer'],
+            'lines.*.godown_id' => ['nullable', 'integer'],
+            'lines.*.description' => ['required', 'string', 'max:300'],
+            'lines.*.hsn_sac' => ['nullable', 'string', 'max:20'],
+            'lines.*.quantity' => ['required', 'string'],
+            'lines.*.unit_price' => ['required', 'string'],
+            'lines.*.gst_rate_pct' => ['required', 'string'],
+        ]);
+
+        try {
+            $defaultGodownId = Godown::query()
+                ->where('company_id', $company->id)
+                ->orderByDesc('is_default')
+                ->value('id');
+
+            $lines = array_map(function (array $line) use ($defaultGodownId): array {
+                $itemId = ! empty($line['item_id']) ? (int) $line['item_id'] : null;
+                $godownId = ! empty($line['godown_id']) ? (int) $line['godown_id'] : $defaultGodownId;
+
+                return [
+                    'item_id' => $itemId,
+                    'godown_id' => $itemId ? $godownId : null,
+                    'description' => $line['description'],
+                    'hsn_sac' => $line['hsn_sac'] ?? null,
+                    'quantity' => $line['quantity'],
+                    'unit_price_minor' => Money::toMinor((string) $line['unit_price']),
+                    'gst_rate_bps' => (int) round((float) $line['gst_rate_pct'] * 100),
+                ];
+            }, $data['lines']);
+
+            $doc = $pipeline->updateDraftDocument(
+                companyId: $company->id,
+                documentId: $documentId,
+                docDate: $data['doc_date'],
+                lines: $lines,
+                notes: $data['notes'] ?? null,
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Updated draft {$doc->doc_no}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['document' => $e->getMessage()]);
+        }
+    }
+
+    public function cancelDocument(
+        Request $request,
+        int $documentId,
+        TenantContext $ctx,
+        CommercialPipelineService $pipeline,
+    ): RedirectResponse {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        try {
+            $doc = $pipeline->cancelDocument(
+                companyId: $company->id,
+                documentId: $documentId,
+                reason: $data['reason'] ?? 'Cancelled by user',
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Cancelled {$doc->doc_no}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['document' => $e->getMessage()]);
+        }
+    }
+
+    public function updateEwayBillVehicle(
+        Request $request,
+        int $ewbId,
+        TenantContext $ctx,
+        EInvoiceAndEwayService $ei,
+    ): RedirectResponse {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+        $data = $request->validate([
+            'vehicle_no' => ['required', 'string', 'max:30'],
+            'transport_mode' => ['nullable', 'in:ROAD,RAIL,AIR,SHIP'],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        try {
+            $ewb = $ei->updateEwayBillVehicle(
+                companyId: $company->id,
+                ewbId: $ewbId,
+                vehicleNo: $data['vehicle_no'],
+                transportMode: $data['transport_mode'] ?? 'ROAD',
+                reason: $data['reason'] ?? 'Part-B Vehicle Update',
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Updated E-Way Bill {$ewb->ewb_no} vehicle to {$ewb->vehicle_no}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['tax' => $e->getMessage()]);
+        }
+    }
+
+    public function cancelEwayBill(
+        Request $request,
+        int $ewbId,
+        TenantContext $ctx,
+        EInvoiceAndEwayService $ei,
+    ): RedirectResponse {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:200'],
+        ]);
+
+        try {
+            $ewb = $ei->cancelEwayBill(
+                companyId: $company->id,
+                ewbId: $ewbId,
+                reason: $data['reason'],
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Cancelled E-Way Bill {$ewb->ewb_no}.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['tax' => $e->getMessage()]);
+        }
+    }
+
+    public function toggleGstr2bItc(
+        Request $request,
+        int $entryId,
+        TenantContext $ctx,
+        GstReturnService $gst,
+    ): RedirectResponse {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+
+        try {
+            $entry = $gst->toggleGstr2bItc($company->id, $entryId);
+
+            return back()->with('flash', "GSTR-2B {$entry->invoice_no} ITC ".($entry->itc_eligible ? 'eligible' : 'ineligible').'.');
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['tax' => $e->getMessage()]);
+        }
+    }
+
+    public function depositCheque(
+        Request $request,
+        int $chequeId,
+        TenantContext $ctx,
+        ChequeAndUpiService $chequeUpi,
+    ): RedirectResponse {
+        ['company' => $company] = $this->resolveContext($request, $ctx);
+        $data = $request->validate([
+            'deposit_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        try {
+            $cheque = $chequeUpi->depositCheque(
+                companyId: $company->id,
+                chequeId: $chequeId,
+                depositDate: $data['deposit_date'],
+                actor: $this->actorEmail($request),
+            );
+
+            return back()->with('flash', "Cheque {$cheque->cheque_no} marked DEPOSITED.");
+        } catch (AccountingException|\Throwable $e) {
+            return back()->withErrors(['banking' => $e->getMessage()]);
+        }
+    }
+
+    public function exportReportCsv(
+        Request $request,
+        string $type,
+        TenantContext $ctx,
+        FinancialReportService $reports,
+        BillSettlementService $settlements,
+        InventoryService $inv,
+        TdsTcsService $tds,
+    ): StreamedResponse {
+        ['company' => $company, 'fy' => $fy] = $this->resolveContext($request, $ctx);
+
+        $fromDate = $request->query('from_date') ? (string) $request->query('from_date') : null;
+        $toDate = $request->query('to_date') ? (string) $request->query('to_date') : null;
+        $asOfDate = $request->query('as_of_date') ? (string) $request->query('as_of_date') : null;
+
+        [$headers, $rows] = match ($type) {
+            'daybook' => [
+                ['Voucher No', 'Date', 'Type', 'Status', 'Reference', 'Narration', 'Total Debit', 'Total Credit'],
+                array_map(fn (array $r) => [
+                    $r['voucher_no'],
+                    $r['voucher_date'],
+                    $r['voucher_type'],
+                    $r['status'],
+                    $r['reference_no'] ?? '',
+                    $r['narration'] ?? '',
+                    Money::fromMinor((int) $r['total_dr_minor']),
+                    Money::fromMinor((int) $r['total_cr_minor']),
+                ], $reports->getDayBook($company->id, $fy->id, $fromDate, $toDate)),
+            ],
+            'trial' => (function () use ($reports, $company, $fy, $fromDate, $toDate): array {
+                $tb = $reports->getTrialBalance($company->id, $fy->id, $fromDate, $toDate);
+                $rows = array_map(fn (array $a) => [
+                    $a['code'],
+                    $a['name'],
+                    $a['group_name'],
+                    $a['root_type'],
+                    Money::fromMinor((int) $a['opening_dr_minor']),
+                    Money::fromMinor((int) $a['opening_cr_minor']),
+                    Money::fromMinor((int) $a['period_dr_minor']),
+                    Money::fromMinor((int) $a['period_cr_minor']),
+                    Money::fromMinor((int) $a['closing_dr_minor']),
+                    Money::fromMinor((int) $a['closing_cr_minor']),
+                ], $tb['accounts']);
+
+                return [['Code', 'Account', 'Group', 'Root Type', 'Opening Dr', 'Opening Cr', 'Period Dr', 'Period Cr', 'Closing Dr', 'Closing Cr'], $rows];
+            })(),
+            'pnl' => (function () use ($reports, $company, $fy, $fromDate, $toDate): array {
+                $pnl = $reports->getProfitAndLoss($company->id, $fy->id, $fromDate, $toDate);
+                $rows = [];
+                foreach ([
+                    ['Direct Income', $pnl['trading']['direct_incomes']],
+                    ['Direct Expense', $pnl['trading']['direct_expenses']],
+                    ['Indirect Income', $pnl['indirect']['indirect_incomes']],
+                    ['Indirect Expense', $pnl['indirect']['indirect_expenses']],
+                ] as [$section, $items]) {
+                    foreach ($items as $item) {
+                        $rows[] = [$section, $item['code'], $item['name'], $item['group_name'], Money::fromMinor((int) $item['amount_minor'])];
+                    }
+                }
+                $rows[] = ['Summary', '', 'Opening Stock', '', Money::fromMinor((int) $pnl['trading']['opening_stock_minor'])];
+                $rows[] = ['Summary', '', 'Closing Stock', '', Money::fromMinor((int) $pnl['trading']['closing_stock_minor'])];
+                $rows[] = ['Summary', '', 'Gross Profit', '', Money::fromMinor((int) $pnl['trading']['gross_profit_minor'])];
+                $rows[] = ['Summary', '', 'Net Profit', '', Money::fromMinor((int) $pnl['net_profit_minor'])];
+
+                return [['Section', 'Code', 'Account', 'Group', 'Amount'], $rows];
+            })(),
+            'bs' => (function () use ($reports, $company, $fy, $asOfDate): array {
+                $bs = $reports->getBalanceSheet($company->id, $fy->id, $asOfDate);
+                $rows = [];
+                foreach ([['Asset', $bs['assets']], ['Liability', $bs['liabilities']], ['Equity', $bs['equity']]] as [$section, $items]) {
+                    foreach ($items as $item) {
+                        $rows[] = [$section, $item['code'], $item['name'], $item['group_name'], Money::fromMinor((int) $item['amount_minor'])];
+                    }
+                }
+                $rows[] = ['Summary', '', 'Total Assets', '', Money::fromMinor((int) $bs['total_assets_minor'])];
+                $rows[] = ['Summary', '', 'Total Liabilities & Equity', '', Money::fromMinor((int) $bs['total_liabilities_and_equity_minor'])];
+
+                return [['Section', 'Code', 'Account', 'Group', 'Amount'], $rows];
+            })(),
+            'aging' => (function () use ($settlements, $company, $request, $asOfDate): array {
+                $partyType = strtoupper((string) $request->query('party_type', 'CUSTOMER'));
+                $rep = $settlements->getAgingReport($company->id, $partyType === 'VENDOR' ? 'VENDOR' : 'CUSTOMER', $asOfDate);
+                $rows = array_map(fn (array $b) => [
+                    $b['doc_no'],
+                    $b['doc_date'],
+                    $b['due_date'],
+                    $b['party_name'],
+                    $b['bucket'],
+                    Money::fromMinor((int) $b['grand_total_minor']),
+                    Money::fromMinor((int) $b['settled_minor']),
+                    Money::fromMinor((int) $b['unpaid_minor']),
+                    (string) $b['days_overdue'],
+                ], $rep['bills']);
+
+                return [['Doc No', 'Doc Date', 'Due Date', 'Party', 'Bucket', 'Grand Total', 'Settled', 'Unpaid', 'Days Overdue'], $rows];
+            })(),
+            'stock' => (function () use ($inv, $company): array {
+                $rep = $inv->getStockSummary($company->id);
+                $rows = array_map(fn (array $i) => [
+                    $i['sku'],
+                    $i['name'],
+                    $i['valuation_method'],
+                    $i['unit_code'],
+                    (string) $i['qty_on_hand'],
+                    Money::fromMinor((int) $i['avg_unit_cost_minor']),
+                    Money::fromMinor((int) $i['valuation_minor']),
+                    $i['below_reorder'] ? 'YES' : 'NO',
+                ], $rep['items']);
+
+                return [['SKU', 'Item Name', 'Method', 'Unit', 'Qty On Hand', 'Avg Unit Cost', 'Valuation', 'Below Reorder'], $rows];
+            })(),
+            'form26q' => (function () use ($tds, $company, $fy, $request): array {
+                $quarter = strtoupper((string) $request->query('quarter', 'Q1'));
+                $rep = $tds->generateForm26qSummary($company->id, $fy->id, in_array($quarter, ['Q1', 'Q2', 'Q3', 'Q4'], true) ? $quarter : 'Q1');
+                $rows = array_map(fn (array $d) => [
+                    $rep['quarter'],
+                    (string) $d['deduction_date'],
+                    (string) $d['section_code'],
+                    (string) $d['deductee_name'],
+                    (string) ($d['deductee_pan'] ?? ''),
+                    Money::fromMinor((int) $d['gross_amount_minor']),
+                    number_format(((int) $d['applied_rate_bps']) / 100, 2),
+                    Money::fromMinor((int) $d['tax_minor']),
+                    (string) $d['status'],
+                    (string) ($d['challan_no'] ?? ''),
+                    (string) ($d['bsr_code'] ?? ''),
+                ], $rep['deductees']);
+
+                return [['Quarter', 'Deduction Date', 'Section', 'Deductee', 'PAN', 'Gross Amount', 'Rate %', 'TDS Amount', 'Status', 'Challan No', 'BSR Code'], $rows];
+            })(),
+            default => abort(404, 'Unsupported report export type.'),
+        };
+
+        $filename = "ledgercraft_{$type}_".date('Ymd_His').'.csv';
+
+        return response()->streamDownload(function () use ($headers, $rows): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, $headers);
+            foreach ($rows as $row) {
+                fputcsv($out, array_map(fn ($cell) => $this->sanitizeCsvCell((string) $cell), $row));
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function sanitizeCsvCell(string $value): string
+    {
+        if ($value !== '' && in_array($value[0], ['=', '+', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 }

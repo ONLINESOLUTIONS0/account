@@ -16,7 +16,23 @@ class Company extends Model
         return [
             'currency_scale' => 'integer',
             'is_active' => 'boolean',
+            'pos_settings_json' => 'array',
         ];
+    }
+
+    public function resolvedBusinessCategory(): string
+    {
+        return \App\Domains\Organization\Support\BusinessCategories::normalizeCategory($this->business_category);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function resolvedPosSettings(): array
+    {
+        return \App\Domains\Organization\Support\BusinessCategories::normalizeSettings(
+            is_array($this->pos_settings_json) ? $this->pos_settings_json : []
+        );
     }
 
     public function branches(): HasMany
